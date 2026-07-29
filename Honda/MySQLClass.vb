@@ -733,7 +733,7 @@ Public Class MySQLClass
     ' --- SEARCH & PAGINATION & FILTERING ---
 
     ''' <summary>Generic per-type inventory query for Instrument-schema tables.</summary>
-    Public Function GetInstrumentInventoryData(tableName As String, offset As Integer, limit As Integer, filters As Dictionary(Of String, String), Optional keyword As String = "") As DataTable
+    Public Function GetInstrumentInventoryData(tableName As String, filters As Dictionary(Of String, String), Optional keyword As String = "") As DataTable
         Dim whereClause As String = " WHERE 1=1"
         Dim parameters As New List(Of MySqlParameter)()
 
@@ -761,7 +761,7 @@ Public Class MySQLClass
             whereClause &= " AND (" & String.Join(" AND ", conds) & ")"
         End If
 
-        Dim query As String = $"SELECT ID, Date, Time, ControlNo, InstrumentName, InstrumentDescription, Color, CategoryControl, InstrumentModelNo, Line, AssetNo, Size, MakerName, Section, Location, Remark, RequestNo, RFID_tag, uploaded_doc, InstrumentStatus AS Status FROM `{tableName}`" & whereClause & $" ORDER BY Date DESC, Time DESC LIMIT {limit} OFFSET {offset}"
+        Dim query As String = $"SELECT ID, Date, Time, ControlNo, InstrumentName, InstrumentDescription, Color, CategoryControl, InstrumentModelNo, Line, AssetNo, Size, MakerName, Section, Location, Remark, RequestNo, RFID_tag, uploaded_doc, InstrumentStatus AS Status FROM `{tableName}`" & whereClause & $" ORDER BY Date DESC, Time DESC"
         Try
             If MySQLDBConnect() = 1 Then
                 Using cmd As New MySqlCommand(query, _con)
@@ -940,7 +940,7 @@ Public Class MySQLClass
     '     Return 0
     ' End Function
 
-    Public Function GetGaugeInventoryData(tableName As String, offset As Integer, limit As Integer, filters As Dictionary(Of String, String), Optional keyword As String = "") As DataTable
+    Public Function GetGaugeInventoryData(tableName As String, filters As Dictionary(Of String, String), Optional keyword As String = "") As DataTable
         Dim whereClause As String = " WHERE 1=1"
         Dim parameters As New List(Of MySqlParameter)()
 
@@ -969,7 +969,7 @@ Public Class MySQLClass
             whereClause &= " AND (" & String.Join(" AND ", searchConditions) & ")"
         End If
 
-        Dim query As String = $"SELECT ID, Date, Time, ControlNo, GaugeName, GaugeDescription, Color, CategoryControl, DrgNo, Model, Line, Size, Tol, Tol2, Tol3, MakerName, Section, Location, DateofAddition, Remark, RequestNo, RFID_tag, uploaded_doc, InstrumentStatus AS Status FROM `{tableName}`" & whereClause & $" ORDER BY Date DESC, Time DESC LIMIT {limit} OFFSET {offset}"
+        Dim query As String = $"SELECT ID, Date, Time, ControlNo, GaugeName, GaugeDescription, Color, CategoryControl, DrgNo, Model, Line, Size, Tol, Tol2, Tol3, MakerName, Section, Location, DateofAddition, Remark, RequestNo, RFID_tag, uploaded_doc, InstrumentStatus AS Status FROM `{tableName}`" & whereClause & $" ORDER BY Date DESC, Time DESC"
 
         Try
             If MySQLDBConnect() = 1 Then
