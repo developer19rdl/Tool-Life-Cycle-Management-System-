@@ -56,6 +56,10 @@ Public Class ItemHistoryWindow
                         $"  SELECT CAST(CONCAT(WriteOffDate, ' ', Time) AS DATETIME) AS Date, 'Write-off' AS EventType, Reason AS Remarks, DocumentPath FROM writeoff WHERE ControlNo = '{escapedCtrl}' " &
                         "  UNION ALL " &
                         $"  SELECT CAST(CONCAT(ReintroductionDate, ' ', Time) AS DATETIME) AS Date, 'Reintroduction' AS EventType, Reason AS Remarks, DocumentPath FROM reintroduction WHERE ControlNo = '{escapedCtrl}' " &
+                        "  UNION ALL " &
+                        $"  SELECT CAST(CONCAT(WOPDate, ' ', Time) AS DATETIME) AS Date, 'WOP' AS EventType, ReportedReason AS Remarks, uploaded_doc AS DocumentPath FROM wop WHERE ControlNo = '{escapedCtrl}' " &
+                        "  UNION ALL " &
+                        $"  SELECT CAST(CONCAT(IssueDate, ' ', Time) AS DATETIME) AS Date, 'Temp Issuance' AS EventType, Reason AS Remarks, DocumentPath FROM temporary_issuance WHERE ControlNo = '{escapedCtrl}' " &
                         ") as t ORDER BY Date DESC"
 
             Dim dt = mysql.ReadDatatable(query)
@@ -69,14 +73,22 @@ Public Class ItemHistoryWindow
         Dim link As Documents.Hyperlink = TryCast(sender, Documents.Hyperlink)
         If link IsNot Nothing AndAlso link.Tag IsNot Nothing Then
             Dim filePath As String = link.Tag.ToString()
-            If Not String.IsNullOrEmpty(filePath) AndAlso System.IO.File.Exists(filePath) Then
-                Try
-                    Process.Start(New ProcessStartInfo(filePath) With {.UseShellExecute = True})
-                Catch ex As Exception
-                    MessageBox.Show("Could not open file: " & ex.Message, "Error", MessageBoxButton.OK, MessageBoxImage.Error)
-                End Try
-            Else
-                MessageBox.Show("File path is empty or file does not exist.", "File Not Found", MessageBoxButton.OK, MessageBoxImage.Information)
+            
+            If Not String.IsNullOrEmpty(filePath) Then
+                ' If it is a relative path (as returned by CopyFileToDocuments), combine it with the configured storage root
+                If Not System.IO.Path.IsPathRooted(filePath) Then
+                    filePath = System.IO.Path.Combine(ProjectSettings.GetFileStorageRoot(), filePath)
+                End If
+
+                If System.IO.File.Exists(filePath) Then
+                    Try
+                        Process.Start(New ProcessStartInfo(filePath) With {.UseShellExecute = True})
+                    Catch ex As Exception
+                        MessageBox.Show("Could not open file: " & ex.Message, "Error", MessageBoxButton.OK, MessageBoxImage.Error)
+                    End Try
+                Else
+                    MessageBox.Show("File path is empty or file does not exist." & vbCrLf & "Searched path: " & filePath, "File Not Found", MessageBoxButton.OK, MessageBoxImage.Information)
+                End If
             End If
         End If
     End Sub

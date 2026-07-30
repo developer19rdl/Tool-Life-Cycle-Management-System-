@@ -2,6 +2,7 @@ Imports System.Collections.ObjectModel
 Imports System.Data
 Imports Microsoft.Win32
 Imports System.IO
+Imports System.Windows.Input
 
 Public Class BulkReintroduceWindow
     Private _mySql As New MySQLClass()
@@ -18,6 +19,10 @@ Public Class BulkReintroduceWindow
 
     Private Sub Window_Loaded(sender As Object, e As RoutedEventArgs) Handles Me.Loaded
         LoadDepartments()
+        TxtSearchControlNo.Focus()
+        KeyboardNavigation.SetTabNavigation(GridAddedItems, KeyboardNavigationMode.None)
+        KeyboardNavigation.SetDirectionalNavigation(GridAddedItems, KeyboardNavigationMode.None)
+        GridAddedItems.Focusable = False
     End Sub
 
     Private Sub LoadDepartments()
@@ -184,12 +189,16 @@ Public Class BulkReintroduceWindow
     End Function
 
     Private Sub BtnAdd_Click(sender As Object, e As RoutedEventArgs)
-        If _currentSearchItem Is Nothing Then Return
+        If _currentSearchItem Is Nothing Then 
+            TxtSearchControlNo.Focus()
+            Return
+        End If
 
         ' If new to interchange, require department selection
         If _currentSearchItem.IsNewToInterchange Then
             If ComboDept.SelectedValue Is Nothing Then
                 MessageBox.Show("Please select a department for this item.", "Input Required", MessageBoxButton.OK, MessageBoxImage.Warning)
+                ComboDept.Focus()
                 Return
             End If
             _currentSearchItem.Department = ComboDept.SelectedValue.ToString()
@@ -205,6 +214,8 @@ Public Class BulkReintroduceWindow
         BtnAdd.IsEnabled = False
         _currentSearchItem = Nothing
         UpdateSelectionCount()
+        
+        TxtSearchControlNo.Focus()
     End Sub
 
     Private Sub BtnRemoveItem_Click(sender As Object, e As RoutedEventArgs)
@@ -327,6 +338,48 @@ Public Class BulkReintroduceWindow
 
     Private Sub RootGrid_MouseDown(sender As Object, e As MouseButtonEventArgs)
         GridAddedItems.SelectedItem = Nothing
+    End Sub
+
+    Private Sub TxtSearchControlNo_KeyDown(sender As Object, e As KeyEventArgs) Handles TxtSearchControlNo.KeyDown
+        If e.Key = Key.Enter Then
+            BtnSearch_Click(Nothing, Nothing)
+            If BtnAdd.IsEnabled Then
+                BtnAdd.Focus()
+            End If
+            e.Handled = True
+        End If
+    End Sub
+
+    Private Sub Window_PreviewKeyDown(sender As Object, e As KeyEventArgs) Handles Me.PreviewKeyDown
+        If e.Key = Key.Up OrElse e.Key = Key.Down Then
+            Dim focusedElement = TryCast(Keyboard.FocusedElement, DependencyObject)
+            If focusedElement IsNot Nothing Then
+                Dim tb = TryCast(focusedElement, TextBox)
+                If tb IsNot Nothing AndAlso tb.AcceptsReturn Then
+                    If e.Key = Key.Up Then
+                        Dim lineIndex = tb.GetLineIndexFromCharacterIndex(tb.CaretIndex)
+                        If lineIndex > 0 Then Return
+                    ElseIf e.Key = Key.Down Then
+                        Dim lineIndex = tb.GetLineIndexFromCharacterIndex(tb.CaretIndex)
+                        Dim lastLineIndex = tb.LineCount - 1
+                        If lineIndex < lastLineIndex Then Return
+                    End If
+                End If
+
+                Dim parent = focusedElement
+                While parent IsNot Nothing
+                    If TypeOf parent Is Controls.DataGrid Then Return
+                    parent = VisualTreeHelper.GetParent(parent)
+                End While
+
+                Dim request As New TraversalRequest(If(e.Key = Key.Down, FocusNavigationDirection.Next, FocusNavigationDirection.Previous))
+                Dim uie = TryCast(focusedElement, UIElement)
+                If uie IsNot Nothing Then
+                    uie.MoveFocus(request)
+                    e.Handled = True
+                End If
+            End If
+        End If
     End Sub
 End Class
 

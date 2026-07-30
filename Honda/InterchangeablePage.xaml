@@ -3,6 +3,7 @@
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
       xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" 
       xmlns:d="http://schemas.microsoft.com/expression/blend/2008" 
+      xmlns:lvc="clr-namespace:LiveChartsCore.SkiaSharpView.WPF;assembly=LiveChartsCore.SkiaSharpView.WPF"
       mc:Ignorable="d" 
       d:DesignHeight="700" d:DesignWidth="1200"
       Title="Interchangeable"
@@ -272,6 +273,42 @@
             </Style.Triggers>
         </Style>
 
+        <Style x:Key="SegmentedRadioButtonStyle" TargetType="RadioButton">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="#64748B" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Padding" Value="12,6" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border Background="{TemplateBinding Background}" 
+                                BorderBrush="{TemplateBinding BorderBrush}" 
+                                BorderThickness="{TemplateBinding BorderThickness}" 
+                                CornerRadius="4" x:Name="border">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Foreground" Value="#1E293B" />
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="border" Property="Background" Value="White" />
+                                <Setter TargetName="border" Property="Effect">
+                                    <Setter.Value>
+                                        <DropShadowEffect BlurRadius="4" ShadowDepth="1" Opacity="0.1" />
+                                    </Setter.Value>
+                                </Setter>
+                                <Setter Property="Foreground" Value="#0263E0" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <Style x:Key="DataGridCellTextBlockStyle" TargetType="TextBlock">
             <Setter Property="VerticalAlignment" Value="Center" />
             <Setter Property="Padding" Value="16,0" />
@@ -296,14 +333,24 @@
             <RowDefinition Height="*" />    <!-- Content -->
         </Grid.RowDefinitions>
 
-        <TextBlock Text="Interchangeability" FontSize="28" FontWeight="Bold" Foreground="#1E293B" Margin="0,0,0,24" />
+        <TextBlock x:Name="PageTitle" Text="Interchangeability" FontSize="28" FontWeight="Bold" Foreground="#1E293B" Margin="0,0,0,24" />
 
         <!-- Tab Header -->
-        <StackPanel Grid.Row="1" Orientation="Horizontal">
-            <Button Content="Department List" Style="{StaticResource TabButtonStyle}" Tag="Selected" Name="BtnDeptList" Click="TabButton_Click" />
-            <Button Content="Interchange" Style="{StaticResource TabButtonStyle}" Name="BtnInterchange" Click="TabButton_Click" />
-            <Button Content="Interchange History" Style="{StaticResource TabButtonStyle}" Name="BtnInterHistory" Click="TabButton_Click" />
-        </StackPanel>
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            
+            <StackPanel Grid.Column="0" Orientation="Horizontal">
+                <Button Content="Department List" Style="{StaticResource TabButtonStyle}" Tag="Selected" Name="BtnDeptList" Click="TabButton_Click" />
+                <Button Content="Interchange" Style="{StaticResource TabButtonStyle}" Name="BtnInterchange" Click="TabButton_Click" />
+                <Button Content="Interchange History" Style="{StaticResource TabButtonStyle}" Name="BtnInterHistory" Click="TabButton_Click" />
+                <Button Content="Cycle Dashboard" Style="{StaticResource TabButtonStyle}" Name="BtnCycleDashboard" Click="TabButton_Click" />
+            </StackPanel>
+
+            <Button Grid.Column="1" Content="Pull Up" Style="{StaticResource TabButtonStyle}" Background="White" Foreground="#1E293B" Name="BtnPullUpToggle" Click="BtnPullUpToggle_Click" Margin="0,0,0,0" />
+        </Grid>
 
         <!-- Content Area -->
         <Border Grid.Row="2" Background="White" CornerRadius="0,12,12,12" BorderBrush="#E2E8F0" BorderThickness="1" SnapsToDevicePixels="True">
@@ -540,24 +587,35 @@
                             <TextBlock Grid.Row="2" x:Name="TxtSelectedControl" Text="Selected: () - Color: - Status:" FontSize="13" FontWeight="SemiBold" Foreground="#64748B" Margin="0,7,0,0" Visibility="Collapsed" />
                         </Grid>
 
-                        <!-- Department Filters (Collapsible) -->
-                        <StackPanel x:Name="InterDeptFilterContainer" Grid.Row="1" Grid.ColumnSpan="2" Margin="0,20,0,10" Visibility="Collapsed">
-                            <TextBlock Text="Departments:" Margin="0,0,12,8" FontSize="13" FontWeight="SemiBold" Foreground="#64748B" />
-                            <ItemsControl x:Name="InterDeptFiltersItemsControl">
-                                <ItemsControl.ItemsPanel>
-                                    <ItemsPanelTemplate>
-                                        <WrapPanel />
-                                    </ItemsPanelTemplate>
-                                </ItemsControl.ItemsPanel>
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <Button Content="{Binding}" 
-                                                Style="{StaticResource GroupFilterButtonStyle}" 
-                                                Click="InterDeptFilterButton_Click" />
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                        </StackPanel>
+                        <!-- Interchange Filters (Collapsible) -->
+                        <Grid x:Name="InterDeptFilterContainer" Grid.Row="1" Grid.ColumnSpan="2" Margin="0,20,0,10" Visibility="Collapsed">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            
+                            <StackPanel Grid.Column="0" Margin="0,0,15,0">
+                                <TextBlock Text="Department:" Margin="0,0,0,4" FontSize="13" FontWeight="SemiBold" Foreground="#64748B" />
+                                <ComboBox x:Name="ComboInterDept" Width="150" SelectionChanged="ComboInterFilter_SelectionChanged" />
+                            </StackPanel>
+
+                            <StackPanel Grid.Column="1" Margin="0,0,15,0">
+                                <TextBlock Text="Type (Instrument Name):" Margin="0,0,0,4" FontSize="13" FontWeight="SemiBold" Foreground="#64748B" />
+                                <ComboBox x:Name="ComboInterType" Width="200" SelectionChanged="ComboInterFilter_SelectionChanged" />
+                            </StackPanel>
+                            
+                            <StackPanel Grid.Column="2" Margin="0,0,15,0">
+                                <TextBlock Text="Colour:" Margin="0,0,0,4" FontSize="13" FontWeight="SemiBold" Foreground="#64748B" />
+                                <ComboBox x:Name="ComboInterColour" Width="120" SelectionChanged="ComboInterFilter_SelectionChanged" />
+                            </StackPanel>
+                            
+                            <StackPanel Grid.Column="3" Margin="0,0,15,0">
+                                <TextBlock Text="Status:" Margin="0,0,0,4" FontSize="13" FontWeight="SemiBold" Foreground="#64748B" />
+                                <ComboBox x:Name="ComboInterStatus" Width="150" SelectionChanged="ComboInterFilter_SelectionChanged" />
+                            </StackPanel>
+                        </Grid>
                     </Grid>
 
                     <!-- Data Table -->
@@ -808,6 +866,318 @@
                             </DataGrid.Resources>
                         </DataGrid>
                     </Border>
+                </Grid>
+                
+                <!-- Cycle Dashboard Tab View -->
+                <Grid x:Name="CycleDashboardTabView" Visibility="Collapsed" Background="Transparent" MouseDown="CycleDashboardTabView_MouseDown">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" /> <!-- Header -->
+                        <RowDefinition Height="Auto" /> <!-- KPIs -->
+                        <RowDefinition Height="*" />    <!-- Charts -->
+                    </Grid.RowDefinitions>
+                    
+                    <!-- Header -->
+                    <Grid Grid.Row="0" Margin="0,0,0,20">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="Cycle:" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,10,0" Foreground="#64748B" />
+                            <ComboBox x:Name="ComboDashboardCycle" Width="250" SelectionChanged="ComboDashboardCycle_SelectionChanged" />
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- Scrollable Content -->
+                    <ScrollViewer Grid.Row="1" Grid.RowSpan="2" VerticalScrollBarVisibility="Auto">
+                        <StackPanel>
+                            <!-- KPI Cards -->
+                            <Grid Margin="0,0,0,20">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="20" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                
+                                <!-- Active Target Set (Issue) -->
+                                <Border Grid.Column="0" Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="15">
+                                    <StackPanel>
+                                        <TextBlock Text="ACTIVE ISSUE SET" FontSize="12" FontWeight="Bold" Foreground="#64748B" />
+                                        <TextBlock x:Name="TxtIssueGaugeColor" Text="Yellow gauges" FontSize="20" FontWeight="Bold" Foreground="#1E293B" Margin="0,5,0,10" />
+                                        
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0"><TextBlock Text="Total" FontSize="12" Foreground="#64748B"/><TextBlock x:Name="TxtDashboardIssueTotal" Text="0" FontWeight="Bold" FontSize="16"/></StackPanel>
+                                            <StackPanel Grid.Column="1"><TextBlock Text="Issued" FontSize="12" Foreground="#64748B"/><TextBlock x:Name="TxtDashboardIssued" Text="0" FontWeight="Bold" FontSize="16"/></StackPanel>
+                                            <StackPanel Grid.Column="2"><TextBlock Text="Pending" FontSize="12" Foreground="#64748B"/><TextBlock x:Name="TxtDashboardIssuePending" Text="0" FontWeight="Bold" FontSize="16"/></StackPanel>
+                                            <StackPanel Grid.Column="3"><TextBlock Text="WOP" FontSize="12" Foreground="#64748B"/><TextBlock x:Name="TxtDashboardIssueWop" Text="0" FontWeight="Bold" FontSize="16" Foreground="#EF4444"/></StackPanel>
+                                        </Grid>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Outgoing Receive Set -->
+                                <Border Grid.Column="2" Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="15">
+                                    <StackPanel>
+                                        <TextBlock Text="OUTGOING RECEIVE SET" FontSize="12" FontWeight="Bold" Foreground="#64748B" />
+                                        <TextBlock x:Name="TxtReceiveGaugeColor" Text="Green gauges" FontSize="20" FontWeight="Bold" Foreground="#1E293B" Margin="0,5,0,10" />
+                                        
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0"><TextBlock Text="Total" FontSize="12" Foreground="#64748B"/><TextBlock x:Name="TxtDashboardReceiveTotal" Text="0" FontWeight="Bold" FontSize="16"/></StackPanel>
+                                            <StackPanel Grid.Column="1"><TextBlock Text="Received" FontSize="12" Foreground="#64748B"/><TextBlock x:Name="TxtDashboardReceived" Text="0" FontWeight="Bold" FontSize="16"/></StackPanel>
+                                            <StackPanel Grid.Column="2"><TextBlock Text="Pending" FontSize="12" Foreground="#64748B"/><TextBlock x:Name="TxtDashboardReceivePending" Text="0" FontWeight="Bold" FontSize="16"/></StackPanel>
+                                            <StackPanel Grid.Column="3"><TextBlock Text="WOP" FontSize="12" Foreground="#64748B"/><TextBlock x:Name="TxtDashboardReceiveWop" Text="0" FontWeight="Bold" FontSize="16" Foreground="#EF4444"/></StackPanel>
+                                        </Grid>
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
+                            
+                            <!-- Charts row 1: Department Performance & Status Doughnuts -->
+                            <Grid MinHeight="350" Margin="0,0,0,20">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="2*" />
+                                    <ColumnDefinition Width="20" />
+                                    <ColumnDefinition Width="1*" />
+                                    <ColumnDefinition Width="20" />
+                                    <ColumnDefinition Width="1*" />
+                                </Grid.ColumnDefinitions>
+                                
+                                <!-- Dept Performance -->
+                                <Border Grid.Column="0" Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="15">
+                                    <Grid>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="*" />
+                                        </Grid.RowDefinitions>
+                                        
+                                        <Grid Grid.Row="0" Margin="0,0,0,10">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                                <TextBlock Text="Department interchange performance" FontWeight="Bold" FontSize="16" Foreground="#1E293B" />
+                                                <TextBlock Text="Operational workload only — WOP excluded" FontSize="12" Foreground="#64748B" Margin="0,2,0,0" />
+                                            </StackPanel>
+                                            
+                                            <!-- Toggle Buttons -->
+                                            <Border Grid.Column="1" Background="#F1F5F9" CornerRadius="6" BorderBrush="#E2E8F0" BorderThickness="1" Padding="2" VerticalAlignment="Center">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <RadioButton x:Name="RbTop12" Content="Top 12" GroupName="DeptFilter" IsChecked="True" Checked="RbDeptFilter_Checked"
+                                                                 Style="{StaticResource SegmentedRadioButtonStyle}" />
+                                                    <RadioButton x:Name="RbAllDepts" Content="All departments" GroupName="DeptFilter" Checked="RbDeptFilter_Checked"
+                                                                 Style="{StaticResource SegmentedRadioButtonStyle}" />
+                                                </StackPanel>
+                                            </Border>
+                                        </Grid>
+                                        
+                                        <lvc:CartesianChart x:Name="DeptPerformanceChart" Grid.Row="1" Series="{Binding DepartmentSeries}" XAxes="{Binding DepartmentXAxes}" YAxes="{Binding DepartmentYAxes}" LegendPosition="Top" LegendTextSize="12" />
+                                    </Grid>
+                                </Border>
+
+                                <!-- Issue Status -->
+                                <Border Grid.Column="2" Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="15" Height="350" VerticalAlignment="Top">
+                                    <Grid>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="*" />
+                                        </Grid.RowDefinitions>
+                                        <TextBlock x:Name="TxtIssuePieTitle" Grid.Row="0" Text="Issue Status" FontWeight="Bold" FontSize="16" Foreground="#1E293B" Margin="0,0,0,10" />
+                                        <lvc:PieChart Grid.Row="1" Series="{Binding IssuePieSeries}" InitialRotation="-90" MaxAngle="360" LegendPosition="Bottom" />
+                                    </Grid>
+                                </Border>
+
+                                <!-- Receive Status -->
+                                <Border Grid.Column="4" Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="15" Height="350" VerticalAlignment="Top">
+                                    <Grid>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="*" />
+                                        </Grid.RowDefinitions>
+                                        <TextBlock x:Name="TxtReceivePieTitle" Grid.Row="0" Text="Receive Status" FontWeight="Bold" FontSize="16" Foreground="#1E293B" Margin="0,0,0,10" />
+                                        <lvc:PieChart Grid.Row="1" Series="{Binding ReceivePieSeries}" InitialRotation="-90" MaxAngle="360" LegendPosition="Bottom" />
+                                    </Grid>
+                                </Border>
+                            </Grid>
+
+                            <!-- Charts row 2: Daily Trend & Gauge Types -->
+                            <Grid Height="350">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="2*" />
+                                    <ColumnDefinition Width="20" />
+                                    <ColumnDefinition Width="1*" />
+                                </Grid.ColumnDefinitions>
+
+                                <!-- Daily Cycle Status -->
+                                <Border Grid.Column="0" Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="15">
+                                    <Grid>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="*" />
+                                        </Grid.RowDefinitions>
+                                        <TextBlock Grid.Row="0" Text="Daily Cycle Status (30 Days)" FontWeight="Bold" FontSize="16" Foreground="#1E293B" Margin="0,0,0,10" />
+                                        <lvc:CartesianChart Grid.Row="1" Series="{Binding TrendSeries}" XAxes="{Binding TrendXAxes}" YAxes="{Binding TrendYAxes}" LegendPosition="Bottom" />
+                                    </Grid>
+                                </Border>
+
+                                <!-- Gauge Types -->
+                                <Border Grid.Column="2" Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="15">
+                                    <Grid>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="*" />
+                                        </Grid.RowDefinitions>
+                                        <TextBlock Grid.Row="0" Text="Issue Gauge Types" FontWeight="Bold" FontSize="16" Foreground="#1E293B" Margin="0,0,0,10" />
+                                        <lvc:CartesianChart Grid.Row="1" Series="{Binding GaugeTypeSeries}" XAxes="{Binding GaugeTypeXAxes}" YAxes="{Binding GaugeTypeYAxes}" LegendPosition="Hidden" />
+                                    </Grid>
+                                </Border>
+                            </Grid>
+
+                            <!-- Data tables row -->
+                            <Grid Margin="0,20,0,20">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="3*" />
+                                    <ColumnDefinition Width="20" />
+                                    <ColumnDefinition Width="1.2*" />
+                                </Grid.ColumnDefinitions>
+
+                                <!-- Department interchange details -->
+                                <Border Grid.Column="0" Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="20">
+                                    <StackPanel>
+                                        <Grid Margin="0,0,0,15">
+                                            <StackPanel>
+                                                <TextBlock Text="Department interchange details" FontWeight="Bold" FontSize="18" Foreground="#1E293B" />
+                                                <TextBlock Text="Green issue and Yellow receive shown independently" FontSize="12" Foreground="#64748B" Margin="0,2,0,0" />
+                                            </StackPanel>
+                                            <Border HorizontalAlignment="Right" VerticalAlignment="Top" Background="#EFF6FF" CornerRadius="12" Padding="12,4">
+                                                <TextBlock Text="{Binding DepartmentDetails.Count, StringFormat='{}{0} departments'}" FontSize="12" Foreground="#3B82F6" FontWeight="SemiBold" />
+                                            </Border>
+                                        </Grid>
+                                        
+                                        <!-- Table Header -->
+                                        <Grid Margin="0,15,0,5">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="2*" />
+                                                <ColumnDefinition Width="5*" />
+                                                <ColumnDefinition Width="4*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="1" Text="GREEN ISSUE" FontSize="11" FontWeight="SemiBold" Foreground="#64748B" HorizontalAlignment="Center" Margin="0,0,0,10" />
+                                            <TextBlock Grid.Column="2" Text="YELLOW RECEIVE" FontSize="11" FontWeight="SemiBold" Foreground="#64748B" HorizontalAlignment="Center" Margin="0,0,0,10" />
+                                        </Grid>
+                                        
+                                        <!-- Sub Headers -->
+                                        <Grid Margin="0,0,0,15">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="2*" />
+                                                <ColumnDefinition Width="1*" />
+                                                <ColumnDefinition Width="1*" />
+                                                <ColumnDefinition Width="1*" />
+                                                <ColumnDefinition Width="1*" />
+                                                <ColumnDefinition Width="1*" />
+                                                <ColumnDefinition Width="1*" />
+                                                <ColumnDefinition Width="1*" />
+                                                <ColumnDefinition Width="1*" />
+                                                <ColumnDefinition Width="1*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="DEPARTMENT" FontSize="11" FontWeight="Bold" Foreground="#475569" />
+                                            <TextBlock Grid.Column="1" Text="OPERATIONAL" FontSize="11" FontWeight="Bold" Foreground="#475569" HorizontalAlignment="Center" />
+                                            <TextBlock Grid.Column="2" Text="ISSUED" FontSize="11" FontWeight="Bold" Foreground="#475569" HorizontalAlignment="Center" />
+                                            <TextBlock Grid.Column="3" Text="PENDING" FontSize="11" FontWeight="Bold" Foreground="#475569" HorizontalAlignment="Center" />
+                                            <TextBlock Grid.Column="4" Text="ELIGIBLE" FontSize="11" FontWeight="Bold" Foreground="#475569" HorizontalAlignment="Center" />
+                                            <TextBlock Grid.Column="5" Text="WOP" FontSize="11" FontWeight="Bold" Foreground="#475569" HorizontalAlignment="Center" />
+                                            <TextBlock Grid.Column="6" Text="OPERATIONAL" FontSize="11" FontWeight="Bold" Foreground="#475569" HorizontalAlignment="Center" />
+                                            <TextBlock Grid.Column="7" Text="RECEIVED" FontSize="11" FontWeight="Bold" Foreground="#475569" HorizontalAlignment="Center" />
+                                            <TextBlock Grid.Column="8" Text="PENDING" FontSize="11" FontWeight="Bold" Foreground="#475569" HorizontalAlignment="Center" />
+                                            <TextBlock Grid.Column="9" Text="WOP" FontSize="11" FontWeight="Bold" Foreground="#475569" HorizontalAlignment="Center" />
+                                        </Grid>
+                                        
+                                        <Separator Background="#E2E8F0" Margin="0,0,0,10" />
+                                        
+                                        <!-- Data Rows -->
+                                        <ItemsControl ItemsSource="{Binding DepartmentDetails}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Grid Margin="0,8,0,8">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="2*" />
+                                                            <ColumnDefinition Width="1*" />
+                                                            <ColumnDefinition Width="1*" />
+                                                            <ColumnDefinition Width="1*" />
+                                                            <ColumnDefinition Width="1*" />
+                                                            <ColumnDefinition Width="1*" />
+                                                            <ColumnDefinition Width="1*" />
+                                                            <ColumnDefinition Width="1*" />
+                                                            <ColumnDefinition Width="1*" />
+                                                            <ColumnDefinition Width="1*" />
+                                                        </Grid.ColumnDefinitions>
+                                                        
+                                                        <StackPanel Grid.Column="0">
+                                                            <TextBlock Text="{Binding DepartmentName}" FontWeight="Bold" FontSize="12" Foreground="#0F172A" TextWrapping="Wrap" />
+                                                            <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                                                                <TextBlock Text="Issue" FontSize="10" Foreground="#3B82F6" Margin="0,0,5,0" />
+                                                                <TextBlock Text="Receive" FontSize="10" Foreground="#3B82F6" />
+                                                            </StackPanel>
+                                                        </StackPanel>
+                                                        
+                                                        <TextBlock Grid.Column="1" Text="{Binding IssueOperational}" FontSize="12" Foreground="#334155" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                        <TextBlock Grid.Column="2" Text="{Binding IssuedCount}" FontSize="12" Foreground="#334155" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                        <TextBlock Grid.Column="3" Text="{Binding IssuePendingCount}" FontSize="12" Foreground="#334155" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                        <TextBlock Grid.Column="4" Text="{Binding IssueEligible}" FontSize="12" Foreground="#334155" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                        <TextBlock Grid.Column="5" Text="{Binding IssueWopWor}" FontSize="12" FontWeight="Bold" Foreground="#0F172A" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                        
+                                                        <TextBlock Grid.Column="6" Text="{Binding ReceiveOperational}" FontSize="12" Foreground="#334155" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                        <TextBlock Grid.Column="7" Text="{Binding ReceivedCount}" FontSize="12" Foreground="#334155" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                        <TextBlock Grid.Column="8" Text="{Binding ReceivePendingCount}" FontSize="12" Foreground="#334155" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                        <TextBlock Grid.Column="9" Text="{Binding ReceiveWopWor}" FontSize="12" FontWeight="Bold" Foreground="#0F172A" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                    </Grid>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Recent activity -->
+                                <Border Grid.Column="2" Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="20" VerticalAlignment="Top">
+                                    <StackPanel>
+                                        <TextBlock Text="Recent activity" FontWeight="Bold" FontSize="18" Foreground="#1E293B" />
+                                        <TextBlock Text="Latest cycle status updates" FontSize="12" Foreground="#64748B" Margin="0,2,0,15" />
+                                        
+                                        <ItemsControl ItemsSource="{Binding RecentActivities}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <StackPanel Margin="0,10,0,10">
+                                                        <Grid>
+                                                            <Grid.ColumnDefinitions>
+                                                                <ColumnDefinition Width="*" />
+                                                                <ColumnDefinition Width="Auto" />
+                                                            </Grid.ColumnDefinitions>
+                                                            <StackPanel Grid.Column="0">
+                                                                <TextBlock Text="{Binding ToolId}" FontWeight="Bold" FontSize="13" Foreground="#0F172A" />
+                                                                <TextBlock Text="{Binding Description}" FontSize="11" Foreground="#94A3B8" Margin="0,2,0,0" />
+                                                            </StackPanel>
+                                                            <StackPanel Grid.Column="1" HorizontalAlignment="Right">
+                                                                <Border Background="#F0FDF4" CornerRadius="4" Padding="6,2" HorizontalAlignment="Right">
+                                                                    <TextBlock Text="{Binding Status}" FontSize="11" FontWeight="SemiBold" Foreground="{Binding StatusColor}" />
+                                                                </Border>
+                                                                <TextBlock Text="{Binding DateString}" FontSize="10" Foreground="#94A3B8" Margin="0,4,0,0" HorizontalAlignment="Right" />
+                                                            </StackPanel>
+                                                        </Grid>
+                                                        <Separator Background="#F1F5F9" Margin="0,15,0,-5" />
+                                                    </StackPanel>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
+                        </StackPanel>
+                    </ScrollViewer>
                 </Grid>
             </Grid>
         </Border>

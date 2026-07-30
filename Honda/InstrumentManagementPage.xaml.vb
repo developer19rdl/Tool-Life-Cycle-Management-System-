@@ -9,9 +9,7 @@ Public Class InstrumentManagementPage
     Inherits Page
 
     Private _mySql As New MySQLClass()
-    Private _currentPage As Integer = 1
-    Private _pageSize As Integer = 20
-    Private _totalCount As Integer = 0
+
     Private _isLoading As Boolean = False
     Private _typeNameFilter As String = ""
     Private _tableName As String = ""
@@ -103,13 +101,9 @@ Public Class InstrumentManagementPage
             End If
 
             Dim keyword As String = TxtSearch.Text
-            _totalCount = _mySql.GetInstrumentInventoryCount(_tableName, filters, keyword)
-
-            Dim offset = (_currentPage - 1) * _pageSize
-            Dim dt = _mySql.GetInstrumentInventoryData(_tableName, offset, _pageSize, filters, keyword)
+            Dim dt = _mySql.GetInstrumentInventoryData(_tableName, filters, keyword)
 
             InstrumentsDataGrid.ItemsSource = dt.DefaultView
-            UpdatePaginationUI()
         Catch ex As Exception
             MessageBox.Show("Error loading data: " & ex.Message)
         Finally
@@ -118,16 +112,7 @@ Public Class InstrumentManagementPage
         End Try
     End Sub
 
-    Private Sub UpdatePaginationUI()
-        Dim totalPages = Math.Ceiling(_totalCount / _pageSize)
-        If totalPages = 0 Then totalPages = 1
-        LblPageInfo.Text = $"Page {_currentPage} of {totalPages} (Total: {_totalCount})"
 
-        BtnBackward.IsEnabled = (_currentPage > 1)
-        BtnBegin.IsEnabled = (_currentPage > 1)
-        BtnForward.IsEnabled = (_currentPage < totalPages)
-        BtnEnd.IsEnabled = (_currentPage < totalPages)
-    End Sub
 
     Private Sub BtnBack_Click(sender As Object, e As RoutedEventArgs)
         If NavigationService.CanGoBack Then
@@ -140,44 +125,26 @@ Public Class InstrumentManagementPage
     ' --- EVENT HANDLERS ---
 
     Private Sub BtnSearch_Click(sender As Object, e As RoutedEventArgs) Handles BtnSearch.Click
-        _currentPage = 1
         LoadData()
+    End Sub
+
+    Private Sub BtnToggleFilter_Click(sender As Object, e As RoutedEventArgs)
+        If FilterContainer.Visibility = Visibility.Collapsed Then
+            FilterContainer.Visibility = Visibility.Visible
+            TxtToggleFilter.Text = "Hide Filters"
+        Else
+            FilterContainer.Visibility = Visibility.Collapsed
+            TxtToggleFilter.Text = "Show Filters"
+        End If
     End Sub
 
     Private Sub Filter_Changed(sender As Object, e As SelectionChangedEventArgs) Handles ComboLine.SelectionChanged, ComboSection.SelectionChanged, ComboLocation.SelectionChanged, ComboSize.SelectionChanged, ComboStatus.SelectionChanged
         If Not _isLoading Then
-            _currentPage = 1
             LoadData()
         End If
     End Sub
 
-    Private Sub BtnBegin_Click(sender As Object, e As RoutedEventArgs) Handles BtnBegin.Click
-        _currentPage = 1
-        LoadData()
-    End Sub
 
-    Private Sub BtnBackward_Click(sender As Object, e As RoutedEventArgs) Handles BtnBackward.Click
-        If _currentPage > 1 Then
-            _currentPage -= 1
-            LoadData()
-        End If
-    End Sub
-
-    Private Sub BtnForward_Click(sender As Object, e As RoutedEventArgs) Handles BtnForward.Click
-        Dim totalPages = Math.Ceiling(_totalCount / _pageSize)
-        If _currentPage < totalPages Then
-            _currentPage += 1
-            LoadData()
-        End If
-    End Sub
-
-    Private Sub BtnEnd_Click(sender As Object, e As RoutedEventArgs) Handles BtnEnd.Click
-        Dim totalPages = Math.Ceiling(_totalCount / _pageSize)
-        If totalPages > 0 Then
-            _currentPage = CInt(totalPages)
-            LoadData()
-        End If
-    End Sub
 
     Private Sub BtnAdd_Click(sender As Object, e As RoutedEventArgs) Handles BtnAdd.Click
         Dim win As New AddEditInstrumentWindow(_tableName)
@@ -535,7 +502,6 @@ Public Class InstrumentManagementPage
             End If
         Next
 
-        _currentPage = 1
         LoadData()
     End Sub
 

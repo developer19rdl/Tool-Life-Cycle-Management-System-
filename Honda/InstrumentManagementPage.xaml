@@ -211,7 +211,6 @@
             <RowDefinition Height="Auto" /> <!-- Header -->
             <RowDefinition Height="Auto" /> <!-- Toolbar & Filters -->
             <RowDefinition Height="*" />    <!-- Data Table -->
-            <RowDefinition Height="Auto" /> <!-- Pagination -->
         </Grid.RowDefinitions>
 
         <!-- Header -->
@@ -239,6 +238,12 @@
                         <Button Content="✏️ Edit" Style="{StaticResource ActionButtonStyle}" Width="100" x:Name="BtnEdit" />
                         <Button Content="🗑️ Delete" Style="{StaticResource ActionButtonStyle}" Width="100" x:Name="BtnDelete" />
                         <Button Content="📤 Import" Style="{StaticResource ActionButtonStyle}" Width="100" x:Name="BtnImport" />
+                        <Button Style="{StaticResource ActionButtonStyle}" Width="110" x:Name="BtnToggleFilter" Click="BtnToggleFilter_Click" Margin="8,0,0,0">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="🔍" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="TxtToggleFilter" Text="Show Filters" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
                         <ProgressBar Width="120" Height="8" VerticalAlignment="Center" Margin="8,0,0,0" x:Name="MainProgressBar" Foreground="Green" Visibility="Collapsed" />
                     </StackPanel>
 
@@ -256,8 +261,9 @@
                 </Grid>
 
                 <!-- Filters Row -->
-                <UniformGrid Columns="5">
-                    <StackPanel Margin="0,0,12,0">
+                <StackPanel x:Name="FilterContainer" Visibility="Collapsed">
+                    <UniformGrid Columns="5">
+                        <StackPanel Margin="0,0,12,0">
                         <TextBlock Text="Line" Margin="0,0,0,6" FontSize="12" FontWeight="SemiBold" Foreground="#64748B" />
                         <ComboBox x:Name="ComboLine" />
                     </StackPanel>
@@ -300,7 +306,8 @@
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
-                </Grid>
+                    </Grid>
+                </StackPanel>
             </StackPanel>
         </Border>
 
@@ -393,13 +400,6 @@
             </DataGrid>
         </Border>
 
-        <!-- Pagination -->
-        <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,24,0,0">
-            <TextBlock x:Name="LblPageInfo" Text="Page 1 of 10" VerticalAlignment="Center" Margin="0,0,16,0" Foreground="#64748B" />
-            <Button Content="⏮️" Style="{StaticResource PaginationButtonStyle}" x:Name="BtnBegin" />
-            <Button Content="◀️" Style="{StaticResource PaginationButtonStyle}" x:Name="BtnBackward" />
-            <Button Content="▶️" Style="{StaticResource PaginationButtonStyle}" x:Name="BtnForward" />
-            <Button Content="⏭️" Style="{StaticResource PaginationButtonStyle}" x:Name="BtnEnd" />
-        </StackPanel>
+
     </Grid>
 </Page>

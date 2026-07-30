@@ -151,12 +151,30 @@
             </DataGrid>
         </Border>
 
-        <!-- Bottom: Remark -->
+        <!-- Bottom: Remark & Upload -->
         <Grid Grid.Row="3" Margin="0,20,0,20">
-            <StackPanel Margin="0,0,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="350" />
+            </Grid.ColumnDefinitions>
+
+            <StackPanel Grid.Column="0" Margin="0,0,30,0">
                 <Label Content="Remark / Reason for WOP" />
                 <TextBox x:Name="TxtRemark" Height="80" TextWrapping="Wrap" AcceptsReturn="True" 
                          Padding="8" BorderBrush="#CBD5E1" />
+            </StackPanel>
+
+            <StackPanel Grid.Column="1">
+                <Label Content="Upload Document (Required)" />
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBox x:Name="TxtFileName" IsReadOnly="True" Height="34" VerticalContentAlignment="Center" Padding="8,0" Background="#F1F5F9" />
+                    <Button Grid.Column="1" Content="Browse" Click="BtnBrowse_Click" Margin="8,0,0,0"
+                            Style="{StaticResource ActionBtn}" Background="White" BorderBrush="#CBD5E1" Foreground="#475569" />
+                </Grid>
                 <TextBlock x:Name="lblSelectionCount" Text="Items Selected: 0" Margin="0,15,0,0" FontWeight="SemiBold" Foreground="#3B82F6" />
             </StackPanel>
         </Grid>

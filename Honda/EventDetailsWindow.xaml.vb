@@ -117,10 +117,15 @@ Public Class EventDetailsWindow
 
     Private Sub OpenDocument(path As String)
         Try
-            If Not String.IsNullOrEmpty(path) AndAlso File.Exists(path) Then
-                Process.Start(New ProcessStartInfo(path) With {.UseShellExecute = True})
-            Else
-                MessageBox.Show("The document file was not found at the specified path:" & vbCrLf & path, "File Not Found", MessageBoxButton.OK, MessageBoxImage.Warning)
+            If Not String.IsNullOrEmpty(path) Then
+                If Not System.IO.Path.IsPathRooted(path) Then
+                    path = System.IO.Path.Combine(ProjectSettings.GetFileStorageRoot(), path)
+                End If
+                If File.Exists(path) Then
+                    Process.Start(New ProcessStartInfo(path) With {.UseShellExecute = True})
+                Else
+                    MessageBox.Show("The document file was not found at the specified path:" & vbCrLf & path, "File Not Found", MessageBoxButton.OK, MessageBoxImage.Warning)
+                End If
             End If
         Catch ex As Exception
             MessageBox.Show("Unable to open the document. Error: " & ex.Message, "Error", MessageBoxButton.OK, MessageBoxImage.Error)

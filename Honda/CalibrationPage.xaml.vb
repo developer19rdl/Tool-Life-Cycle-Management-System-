@@ -1092,5 +1092,14 @@ Partial Class CalibrationPage
             End Try
         End If
     End Sub
+    Private Sub BtnPullUpToggle_Click(sender As Object, e As RoutedEventArgs)
+        If PageTitle.Visibility = Visibility.Visible Then
+            PageTitle.Visibility = Visibility.Collapsed
+            BtnPullUpToggle.Content = "Pull Down"
+        Else
+            PageTitle.Visibility = Visibility.Visible
+            BtnPullUpToggle.Content = "Pull Up"
+        End If
+    End Sub
 
 End Class

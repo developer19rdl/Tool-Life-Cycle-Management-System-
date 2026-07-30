@@ -733,7 +733,7 @@ Public Class MySQLClass
     ' --- SEARCH & PAGINATION & FILTERING ---
 
     ''' <summary>Generic per-type inventory query for Instrument-schema tables.</summary>
-    Public Function GetInstrumentInventoryData(tableName As String, offset As Integer, limit As Integer, filters As Dictionary(Of String, String), Optional keyword As String = "") As DataTable
+    Public Function GetInstrumentInventoryData(tableName As String, filters As Dictionary(Of String, String), Optional keyword As String = "") As DataTable
         Dim whereClause As String = " WHERE 1=1"
         Dim parameters As New List(Of MySqlParameter)()
 
@@ -761,7 +761,7 @@ Public Class MySQLClass
             whereClause &= " AND (" & String.Join(" AND ", conds) & ")"
         End If
 
-        Dim query As String = $"SELECT ID, Date, Time, ControlNo, InstrumentName, InstrumentDescription, Color, CategoryControl, InstrumentModelNo, Line, AssetNo, Size, MakerName, Section, Location, Remark, RequestNo, RFID_tag, uploaded_doc, InstrumentStatus AS Status FROM `{tableName}`" & whereClause & $" ORDER BY Date DESC, Time DESC LIMIT {limit} OFFSET {offset}"
+        Dim query As String = $"SELECT ID, Date, Time, ControlNo, InstrumentName, InstrumentDescription, Color, CategoryControl, InstrumentModelNo, Line, AssetNo, Size, MakerName, Section, Location, Remark, RequestNo, RFID_tag, uploaded_doc, InstrumentStatus AS Status FROM `{tableName}`" & whereClause & $" ORDER BY Date DESC, Time DESC"
         Try
             If MySQLDBConnect() = 1 Then
                 Using cmd As New MySqlCommand(query, _con)
@@ -940,7 +940,7 @@ Public Class MySQLClass
     '     Return 0
     ' End Function
 
-    Public Function GetGaugeInventoryData(tableName As String, offset As Integer, limit As Integer, filters As Dictionary(Of String, String), Optional keyword As String = "") As DataTable
+    Public Function GetGaugeInventoryData(tableName As String, filters As Dictionary(Of String, String), Optional keyword As String = "") As DataTable
         Dim whereClause As String = " WHERE 1=1"
         Dim parameters As New List(Of MySqlParameter)()
 
@@ -969,7 +969,7 @@ Public Class MySQLClass
             whereClause &= " AND (" & String.Join(" AND ", searchConditions) & ")"
         End If
 
-        Dim query As String = $"SELECT ID, Date, Time, ControlNo, GaugeName, GaugeDescription, Color, CategoryControl, DrgNo, Model, Line, Size, Tol, Tol2, Tol3, MakerName, Section, Location, DateofAddition, Remark, RequestNo, RFID_tag, uploaded_doc, InstrumentStatus AS Status FROM `{tableName}`" & whereClause & $" ORDER BY Date DESC, Time DESC LIMIT {limit} OFFSET {offset}"
+        Dim query As String = $"SELECT ID, Date, Time, ControlNo, GaugeName, GaugeDescription, Color, CategoryControl, DrgNo, Model, Line, Size, Tol, Tol2, Tol3, MakerName, Section, Location, DateofAddition, Remark, RequestNo, RFID_tag, uploaded_doc, InstrumentStatus AS Status FROM `{tableName}`" & whereClause & $" ORDER BY Date DESC, Time DESC"
 
         Try
             If MySQLDBConnect() = 1 Then
@@ -2313,10 +2313,22 @@ Public Class MySQLClass
                     "Color VARCHAR(255), " &
                     "ReportedReason VARCHAR(255), " &
                     "ReportedBy VARCHAR(255), " &
-                    "Resolution VARCHAR(100) DEFAULT ''" &
+                    "Resolution VARCHAR(100) DEFAULT '', " &
+                    "uploaded_doc TEXT" &
                     ")"
                 Using cmd As New MySqlCommand(createWopSql, _con)
                     cmd.ExecuteNonQuery()
+                End Using
+                
+                ' Add uploaded_doc if it doesn't exist (migration)
+                Dim checkWopColQuery As String = "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'wop' AND column_name = 'uploaded_doc'"
+                Using cmdCheck As New MySqlCommand(checkWopColQuery, _con)
+                    Dim count = Convert.ToInt32(cmdCheck.ExecuteScalar())
+                    If count = 0 Then
+                        Using cmdAlter As New MySqlCommand("ALTER TABLE wop ADD COLUMN uploaded_doc TEXT", _con)
+                            cmdAlter.ExecuteNonQuery()
+                        End Using
+                    End If
                 End Using
 
                 ' issue
@@ -4382,12 +4394,12 @@ Public Class MySQLClass
         Return False
     End Function
 
-    Public Function InsertWOPRecord(controlNo As String, cycleName As String, dept As String, instName As String, color As String, reason As String) As Boolean
+    Public Function InsertWOPRecord(controlNo As String, cycleName As String, dept As String, instName As String, color As String, reason As String, Optional uploadedDoc As String = "") As Boolean
         Dim currentUser = Application.Current.Properties("Username")?.ToString()
         Try
             If MySQLDBConnect() = 1 Then
-                Dim query As String = "INSERT INTO wop (ControlNo, WOPDate, Time, CycleName, Department, InstrumentName, Color, ReportedReason, ReportedBy) " &
-                                    "VALUES (@ctrl, @date, @time, @cycle, @dept, @name, @color, @rem, @user)"
+                Dim query As String = "INSERT INTO wop (ControlNo, WOPDate, Time, CycleName, Department, InstrumentName, Color, ReportedReason, ReportedBy, uploaded_doc) " &
+                                    "VALUES (@ctrl, @date, @time, @cycle, @dept, @name, @color, @rem, @user, @doc)"
                 Using cmd As New MySqlCommand(query, _con)
                     cmd.Parameters.AddWithValue("@ctrl", controlNo)
                     cmd.Parameters.AddWithValue("@date", DateTime.Today)
@@ -4398,6 +4410,7 @@ Public Class MySQLClass
                     cmd.Parameters.AddWithValue("@color", color)
                     cmd.Parameters.AddWithValue("@rem", reason)
                     cmd.Parameters.AddWithValue("@user", currentUser)
+                    cmd.Parameters.AddWithValue("@doc", uploadedDoc)
                     Return cmd.ExecuteNonQuery() > 0
                 End Using
             End If
@@ -4841,7 +4854,7 @@ Public Class MySQLClass
                     Dim dt As DataTable = Nothing
                     Select Case True
                         Case baseAction.Equals("WOP", StringComparison.OrdinalIgnoreCase) OrElse baseAction.Equals("WOP Request", StringComparison.OrdinalIgnoreCase)
-                            dt = ReadDatatable($"SELECT ReportedReason AS Reason, '' AS DocPath FROM wop WHERE ControlNo='{controlNo.Replace("'", "''")}' AND CycleName='{cycleName.Replace("'", "''")}' ORDER BY ID DESC LIMIT 1")
+                            dt = ReadDatatable($"SELECT ReportedReason AS Reason, uploaded_doc AS DocPath FROM wop WHERE ControlNo='{controlNo.Replace("'", "''")}' AND CycleName='{cycleName.Replace("'", "''")}' ORDER BY ID DESC LIMIT 1")
                         Case baseAction.Equals("Write off", StringComparison.OrdinalIgnoreCase) OrElse baseAction.Equals("Write Off", StringComparison.OrdinalIgnoreCase)
                             dt = ReadDatatable($"SELECT Reason, DocumentPath AS DocPath FROM writeoff WHERE ControlNo='{controlNo.Replace("'", "''")}' AND (CycleName='{cycleName.Replace("'", "''")}' OR CycleName IS NULL OR CycleName='') ORDER BY ID DESC LIMIT 1")
                         Case baseAction.Equals("Temp issuance", StringComparison.OrdinalIgnoreCase) OrElse baseAction.Equals("Temp Issuance", StringComparison.OrdinalIgnoreCase)
@@ -4956,7 +4969,7 @@ Public Class MySQLClass
         Select Case subFolder.ToLower()
             Case "instrument", "gauge"
                 Return Path.Combine("Database", subFolder)
-            Case "reintroduction", "writeoff", "tempissuance"
+            Case "reintroduction", "writeoff", "tempissuance", "wop"
                 Return Path.Combine("Interchangeability", subFolder)
             Case "reports", "masters"
                 Return Path.Combine("Calibration", subFolder)

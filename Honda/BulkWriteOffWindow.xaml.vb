@@ -1,7 +1,8 @@
 Imports System.Data
 Imports System.Collections.ObjectModel
 Imports System.ComponentModel
-
+Imports System.Windows.Input
+Imports System.Windows.Media
 Public Class BulkWriteOffWindow
     Private _mySql As New MySQLClass()
     Private _activeCycle As String = ""
@@ -47,6 +48,10 @@ Public Class BulkWriteOffWindow
     Private Sub Window_Loaded(sender As Object, e As RoutedEventArgs) Handles Me.Loaded
         _activeCycle = GetActiveCycle()
         LoadData()
+        TxtSearchControlNo.Focus()
+        KeyboardNavigation.SetTabNavigation(GridAddedItems, KeyboardNavigationMode.None)
+        KeyboardNavigation.SetDirectionalNavigation(GridAddedItems, KeyboardNavigationMode.None)
+        GridAddedItems.Focusable = False
     End Sub
 
     Private Function GetActiveCycle() As String
@@ -187,10 +192,14 @@ Public Class BulkWriteOffWindow
     End Function
 
     Private Sub BtnAdd_Click(sender As Object, e As RoutedEventArgs)
-        If _currentlySearchedItem Is Nothing Then Return
+        If _currentlySearchedItem Is Nothing Then 
+            TxtSearchControlNo.Focus()
+            Return
+        End If
 
         If _addedItems.Contains(_currentlySearchedItem) Then
             MessageBox.Show("Item already in the list.", "Notice", MessageBoxButton.OK, MessageBoxImage.Information)
+            TxtSearchControlNo.Focus()
             Return
         End If
 
@@ -201,6 +210,8 @@ Public Class BulkWriteOffWindow
         _currentlySearchedItem = Nothing
         BtnAdd.IsEnabled = False
         UpdateSelectionCount()
+        
+        TxtSearchControlNo.Focus()
     End Sub
 
     Private Sub BtnRemoveItem_Click(sender As Object, e As RoutedEventArgs)
@@ -342,5 +353,49 @@ Public Class BulkWriteOffWindow
 
     Private Sub RootGrid_MouseDown(sender As Object, e As MouseButtonEventArgs)
         GridAddedItems.SelectedItem = Nothing
+    End Sub
+
+    Private Sub TxtSearchControlNo_KeyDown(sender As Object, e As KeyEventArgs) Handles TxtSearchControlNo.KeyDown
+        If e.Key = Key.Enter Then
+            BtnSearch_Click(Nothing, Nothing)
+            If BtnAdd.IsEnabled Then
+                BtnAdd.Focus()
+            End If
+            e.Handled = True
+        End If
+    End Sub
+
+    Private Sub Window_PreviewKeyDown(sender As Object, e As KeyEventArgs) Handles Me.PreviewKeyDown
+        If e.Key = Key.Up OrElse e.Key = Key.Down Then
+            Dim focusedElement = TryCast(Keyboard.FocusedElement, DependencyObject)
+            If focusedElement IsNot Nothing Then
+                ' If inside a multiline textbox, allow normal caret movement unless at boundaries
+                Dim tb = TryCast(focusedElement, TextBox)
+                If tb IsNot Nothing AndAlso tb.AcceptsReturn Then
+                    If e.Key = Key.Up Then
+                        Dim lineIndex = tb.GetLineIndexFromCharacterIndex(tb.CaretIndex)
+                        If lineIndex > 0 Then Return
+                    ElseIf e.Key = Key.Down Then
+                        Dim lineIndex = tb.GetLineIndexFromCharacterIndex(tb.CaretIndex)
+                        Dim lastLineIndex = tb.LineCount - 1
+                        If lineIndex < lastLineIndex Then Return
+                    End If
+                End If
+
+                ' Skip overriding if inside a DataGrid
+                Dim parent = focusedElement
+                While parent IsNot Nothing
+                    If TypeOf parent Is Controls.DataGrid Then Return
+                    parent = VisualTreeHelper.GetParent(parent)
+                End While
+
+                Dim request As New TraversalRequest(If(e.Key = Key.Down, FocusNavigationDirection.Next, FocusNavigationDirection.Previous))
+                Dim uie = TryCast(focusedElement, UIElement)
+                If uie IsNot Nothing Then
+                    uie.MoveFocus(request)
+                    e.Handled = True
+                End If
+            End If
+        End If
     End Sub
 End Class

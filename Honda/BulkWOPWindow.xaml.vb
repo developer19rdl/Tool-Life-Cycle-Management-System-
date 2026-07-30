@@ -1,7 +1,8 @@
 Imports System.Data
 Imports System.Collections.ObjectModel
 Imports System.ComponentModel
-
+Imports System.Windows.Input
+Imports System.Windows.Media
 Public Class BulkWOPWindow
     Private _mySql As New MySQLClass()
     Private _activeCycle As String = ""
@@ -9,6 +10,7 @@ Public Class BulkWOPWindow
     Private _recordsMap As New Dictionary(Of String, ItemData)(StringComparer.OrdinalIgnoreCase)
     Private _addedItems As New ObservableCollection(Of ItemData)()
     Private _currentlySearchedItem As ItemData = Nothing
+    Private _uploadedFilePath As String = ""
 
     Public Class ItemData
         Implements INotifyPropertyChanged
@@ -44,6 +46,10 @@ Public Class BulkWOPWindow
     Private Sub Window_Loaded(sender As Object, e As RoutedEventArgs) Handles Me.Loaded
         _activeCycle = GetActiveCycle()
         LoadData()
+        TxtSearchControlNo.Focus()
+        KeyboardNavigation.SetTabNavigation(GridAddedItems, KeyboardNavigationMode.None)
+        KeyboardNavigation.SetDirectionalNavigation(GridAddedItems, KeyboardNavigationMode.None)
+        GridAddedItems.Focusable = False
     End Sub
 
     Private Function GetActiveCycle() As String
@@ -110,10 +116,14 @@ Public Class BulkWOPWindow
     End Sub
 
     Private Sub BtnAdd_Click(sender As Object, e As RoutedEventArgs)
-        If _currentlySearchedItem Is Nothing Then Return
+        If _currentlySearchedItem Is Nothing Then 
+            TxtSearchControlNo.Focus()
+            Return
+        End If
 
         If _addedItems.Contains(_currentlySearchedItem) Then
             MessageBox.Show("Item already in the list.", "Notice", MessageBoxButton.OK, MessageBoxImage.Information)
+            TxtSearchControlNo.Focus()
             Return
         End If
 
@@ -124,6 +134,8 @@ Public Class BulkWOPWindow
         _currentlySearchedItem = Nothing
         BtnAdd.IsEnabled = False
         UpdateSelectionCount()
+        
+        TxtSearchControlNo.Focus()
     End Sub
 
     Private Sub BtnRemoveItem_Click(sender As Object, e As RoutedEventArgs)
@@ -138,7 +150,24 @@ Public Class BulkWOPWindow
     Private Sub UpdateSelectionCount()
         Dim count = _addedItems.Count
         lblSelectionCount.Text = $"Items Selected: {count}"
-        BtnSubmit.IsEnabled = count > 0
+        BtnSubmit.IsEnabled = (count > 0 AndAlso Not String.IsNullOrEmpty(_uploadedFilePath))
+    End Sub
+
+    Private Sub BtnBrowse_Click(sender As Object, e As RoutedEventArgs)
+        Dim openFileDialog As New Microsoft.Win32.OpenFileDialog()
+        openFileDialog.Filter = "PDF Files (*.pdf)|*.pdf"
+        If openFileDialog.ShowDialog() = True Then
+            Dim source = openFileDialog.FileName
+            ' Use "Bulk" as identifier for the centralized helper
+            _uploadedFilePath = MySQLClass.CopyFileToDocuments(source, "WOP", "Bulk")
+            
+            If Not String.IsNullOrEmpty(_uploadedFilePath) Then
+                TxtFileName.Text = IO.Path.GetFileName(source)
+                UpdateSelectionCount()
+            Else
+                MessageBox.Show("Failed to copy file to Documents folder.", "Error", MessageBoxButton.OK, MessageBoxImage.Error)
+            End If
+        End If
     End Sub
 
     Private Sub BtnCancel_Click(sender As Object, e As RoutedEventArgs)
@@ -159,12 +188,13 @@ Public Class BulkWOPWindow
             
             Dim activeCycle = _activeCycle
             Dim remark = TxtRemark.Text
+            Dim uploadedPath = _uploadedFilePath
 
             Dim result = Await Task.Run(Function()
                                             Dim sCount = 0
                                             
                                             For Each item In selectedItems
-                                                Dim success = _mySql.InsertWOPRecord(item.ControlNo, activeCycle, item.Department, item.InstrumentName, item.Color, remark)
+                                                Dim success = _mySql.InsertWOPRecord(item.ControlNo, activeCycle, item.Department, item.InstrumentName, item.Color, remark, uploadedPath)
                                                 If success Then
                                                     _mySql.InsertInterchangeRecord(activeCycle, item.ControlNo, item.Department, item.InstrumentName, item.Size, item.Color, "WOP", remark)
                                                     _mySql.ClearRFIDTag(item.ControlNo) ' Clear RFID when marked as WOP
@@ -188,5 +218,49 @@ Public Class BulkWOPWindow
 
     Private Sub RootGrid_MouseDown(sender As Object, e As MouseButtonEventArgs)
         GridAddedItems.SelectedItem = Nothing
+    End Sub
+
+    Private Sub TxtSearchControlNo_KeyDown(sender As Object, e As KeyEventArgs) Handles TxtSearchControlNo.KeyDown
+        If e.Key = Key.Enter Then
+            BtnSearch_Click(Nothing, Nothing)
+            If BtnAdd.IsEnabled Then
+                BtnAdd.Focus()
+            End If
+            e.Handled = True
+        End If
+    End Sub
+
+    Private Sub Window_PreviewKeyDown(sender As Object, e As KeyEventArgs) Handles Me.PreviewKeyDown
+        If e.Key = Key.Up OrElse e.Key = Key.Down Then
+            Dim focusedElement = TryCast(Keyboard.FocusedElement, DependencyObject)
+            If focusedElement IsNot Nothing Then
+                ' If inside a multiline textbox, allow normal caret movement unless at boundaries
+                Dim tb = TryCast(focusedElement, TextBox)
+                If tb IsNot Nothing AndAlso tb.AcceptsReturn Then
+                    If e.Key = Key.Up Then
+                        Dim lineIndex = tb.GetLineIndexFromCharacterIndex(tb.CaretIndex)
+                        If lineIndex > 0 Then Return
+                    ElseIf e.Key = Key.Down Then
+                        Dim lineIndex = tb.GetLineIndexFromCharacterIndex(tb.CaretIndex)
+                        Dim lastLineIndex = tb.LineCount - 1
+                        If lineIndex < lastLineIndex Then Return
+                    End If
+                End If
+
+                ' Skip overriding if inside a DataGrid
+                Dim parent = focusedElement
+                While parent IsNot Nothing
+                    If TypeOf parent Is Controls.DataGrid Then Return
+                    parent = VisualTreeHelper.GetParent(parent)
+                End While
+
+                Dim request As New TraversalRequest(If(e.Key = Key.Down, FocusNavigationDirection.Next, FocusNavigationDirection.Previous))
+                Dim uie = TryCast(focusedElement, UIElement)
+                If uie IsNot Nothing Then
+                    uie.MoveFocus(request)
+                    e.Handled = True
+                End If
+            End If
+        End If
     End Sub
 End Class

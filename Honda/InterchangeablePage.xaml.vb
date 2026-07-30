@@ -12,6 +12,9 @@ Class InterchangeablePage
     Private _mySql As New MySQLClass()
     Private _selectedDept As String = "All"
     Private _selectedInterDept As String = "All"
+    Private _selectedInterType As String = "All"
+    Private _selectedInterColour As String = "All"
+    Private _selectedInterStatus As String = "All"
     Private _selectedHistoryDept As String = "All"
     Private _selectedDeptListCycle As String = ""
     Private _isLoading As Boolean = False
@@ -24,9 +27,26 @@ Class InterchangeablePage
     Private _processedTags As New HashSet(Of String)()
     Private _usbScanTask As Task
     Private _gunScanTask As Task
+    
+    Private Class DeptPerformanceData
+        Public Property Department As String
+        Public Property IssueDone As Double
+        Public Property IssuePending As Double
+        Public Property ReceiveDone As Double
+        Public Property ReceivePending As Double
+        Public Property TotalVolume As Double
+    End Class
+    
+    Private _deptPerformanceData As New List(Of DeptPerformanceData)()
+    Private _dashboardIssueColor As String = "Yellow"
+    Private _dashboardReceiveColor As String = "Green"
+
+    ' Dashboard ViewModel
+    Private _dashboardVm As New CycleDashboardViewModel()
 
     Public Sub New()
         InitializeComponent()
+        CycleDashboardTabView.DataContext = _dashboardVm
     End Sub
 
     Private Async Sub Page_Loaded(sender As Object, e As RoutedEventArgs) Handles MyBase.Loaded
@@ -162,6 +182,7 @@ Class InterchangeablePage
         BtnDeptList.Tag = ""
         BtnInterchange.Tag = ""
         BtnInterHistory.Tag = ""
+        BtnCycleDashboard.Tag = ""
 
         ' Set selected tab button
         clickedButton.Tag = "Selected"
@@ -170,6 +191,7 @@ Class InterchangeablePage
         DeptListTabView.Visibility = Visibility.Collapsed
         InterchangeTabView.Visibility = Visibility.Collapsed
         InterHistoryTabView.Visibility = Visibility.Collapsed
+        CycleDashboardTabView.Visibility = Visibility.Collapsed
 
         ' Show corresponding tab view
         If clickedButton Is BtnDeptList Then
@@ -182,7 +204,7 @@ Class InterchangeablePage
             InterchangeTabView.Visibility = Visibility.Visible
             Dim activeCycle = GetCurrentCycleName()
             ' _mySql.SyncDepartmentListToInterchange(activeCycle) ' Sync is now only explicit during Import
-            LoadInterchangeDepartments()
+            LoadInterchangeFilters()
             ResetSearchContext()
             InterchangeDataGrid.SelectedItem = Nothing
             LoadInterchangeData()
@@ -190,6 +212,10 @@ Class InterchangeablePage
             InterHistoryTabView.Visibility = Visibility.Visible
             LoadInterHistoryDepartments()
             LoadHistoryData()
+        ElseIf clickedButton Is BtnCycleDashboard Then
+            CycleDashboardTabView.Visibility = Visibility.Visible
+            LoadDashboardCycles()
+            LoadDashboardData()
         End If
 
     End Sub
@@ -427,34 +453,75 @@ Class InterchangeablePage
         End If
     End Sub
 
-    Private Sub LoadInterchangeDepartments()
+    Private Sub LoadInterchangeFilters()
         Try
-            Dim dt = _mySql.ReadDatatable("SELECT DepartmentName FROM departmentmaster ORDER BY DepartmentName")
-            Dim deptList As New List(Of String)()
-            deptList.Add("All")
-            For Each row As DataRow In dt.Rows
-                deptList.Add(row("DepartmentName").ToString())
+            ' Temporarily detach handlers to prevent multiple reloads
+            RemoveHandler ComboInterDept.SelectionChanged, AddressOf ComboInterFilter_SelectionChanged
+            RemoveHandler ComboInterType.SelectionChanged, AddressOf ComboInterFilter_SelectionChanged
+            RemoveHandler ComboInterColour.SelectionChanged, AddressOf ComboInterFilter_SelectionChanged
+            RemoveHandler ComboInterStatus.SelectionChanged, AddressOf ComboInterFilter_SelectionChanged
+
+            ' 1. Load Departments
+            Dim dtDept = _mySql.ReadDatatable("SELECT DepartmentName FROM departmentmaster ORDER BY DepartmentName")
+            ComboInterDept.Items.Clear()
+            ComboInterDept.Items.Add("All")
+            For Each row As DataRow In dtDept.Rows
+                ComboInterDept.Items.Add(row("DepartmentName").ToString())
             Next
-            InterDeptFiltersItemsControl.ItemsSource = deptList
+            ComboInterDept.SelectedIndex = 0
+            
+            ' 2. Load Types (Instrument Names)
+            Dim dtType = _mySql.ReadDatatable("SELECT DISTINCT InstrumentName FROM interchangeability WHERE InstrumentName IS NOT NULL AND InstrumentName != '' ORDER BY InstrumentName")
+            ComboInterType.Items.Clear()
+            ComboInterType.Items.Add("All")
+            For Each row As DataRow In dtType.Rows
+                ComboInterType.Items.Add(row("InstrumentName").ToString())
+            Next
+            ComboInterType.SelectedIndex = 0
+
+            ' 3. Load Colours
+            Dim dtColour = _mySql.ReadDatatable("SELECT DISTINCT Color FROM interchangeability WHERE Color IS NOT NULL AND Color != '' ORDER BY Color")
+            ComboInterColour.Items.Clear()
+            ComboInterColour.Items.Add("All")
+            For Each row As DataRow In dtColour.Rows
+                ComboInterColour.Items.Add(row("Color").ToString())
+            Next
+            ComboInterColour.SelectedIndex = 0
+
+            ' 4. Load Statuses
+            Dim dtStatus = _mySql.ReadDatatable("SELECT DISTINCT Status FROM interchangeability WHERE Status IS NOT NULL AND Status != '' ORDER BY Status")
+            ComboInterStatus.Items.Clear()
+            ComboInterStatus.Items.Add("All")
+            For Each row As DataRow In dtStatus.Rows
+                Dim stat = row("Status").ToString().Replace("(Reintroduced)", "").Trim()
+                If Not ComboInterStatus.Items.Contains(stat) Then
+                    ComboInterStatus.Items.Add(stat)
+                End If
+            Next
+            
+            Dim commonStatuses = {"Pending", "Issued", "Received", "WOP", "Write off", "Temp issuance"}
+            For Each s In commonStatuses
+                If Not ComboInterStatus.Items.Contains(s) Then ComboInterStatus.Items.Add(s)
+            Next
+            ComboInterStatus.SelectedIndex = 0
+
+            ' Re-attach handlers
+            AddHandler ComboInterDept.SelectionChanged, AddressOf ComboInterFilter_SelectionChanged
+            AddHandler ComboInterType.SelectionChanged, AddressOf ComboInterFilter_SelectionChanged
+            AddHandler ComboInterColour.SelectionChanged, AddressOf ComboInterFilter_SelectionChanged
+            AddHandler ComboInterStatus.SelectionChanged, AddressOf ComboInterFilter_SelectionChanged
+
         Catch ex As Exception
-            Console.WriteLine("Error loading interchange departments: " & ex.Message)
+            Console.WriteLine("Error loading interchange filters: " & ex.Message)
         End Try
     End Sub
 
-    Private Sub InterDeptFilterButton_Click(sender As Object, e As RoutedEventArgs)
-        Dim btn = DirectCast(sender, Button)
-        _selectedInterDept = btn.Content.ToString()
-
-        ' Update UI tags for visual feedback
-        For Each item In InterDeptFiltersItemsControl.ItemsSource
-            Dim container = InterDeptFiltersItemsControl.ItemContainerGenerator.ContainerFromItem(item)
-            If container IsNot Nothing Then
-                Dim childBtn = FindVisualChild(Of Button)(container)
-                If childBtn IsNot Nothing Then
-                    childBtn.Tag = If(item.ToString() = _selectedInterDept, "Selected", "")
-                End If
-            End If
-        Next
+    Private Sub ComboInterFilter_SelectionChanged(sender As Object, e As SelectionChangedEventArgs)
+        ' Update filter variables based on selections
+        _selectedInterDept = If(ComboInterDept.SelectedItem IsNot Nothing, ComboInterDept.SelectedItem.ToString(), "All")
+        _selectedInterType = If(ComboInterType.SelectedItem IsNot Nothing, ComboInterType.SelectedItem.ToString(), "All")
+        _selectedInterColour = If(ComboInterColour.SelectedItem IsNot Nothing, ComboInterColour.SelectedItem.ToString(), "All")
+        _selectedInterStatus = If(ComboInterStatus.SelectedItem IsNot Nothing, ComboInterStatus.SelectedItem.ToString(), "All")
 
         LoadInterchangeData()
     End Sub
@@ -1056,6 +1123,21 @@ Class InterchangeablePage
             ' Add Department Filter
             If _selectedInterDept <> "All" Then
                 whereClause &= $" AND Department = '{_selectedInterDept.Replace("'", "''")}'"
+            End If
+            
+            ' Add Type Filter
+            If _selectedInterType <> "All" Then
+                whereClause &= $" AND InstrumentName = '{_selectedInterType.Replace("'", "''")}'"
+            End If
+            
+            ' Add Colour Filter
+            If _selectedInterColour <> "All" Then
+                whereClause &= $" AND Color = '{_selectedInterColour.Replace("'", "''")}'"
+            End If
+            
+            ' Add Status Filter
+            If _selectedInterStatus <> "All" Then
+                whereClause &= $" AND (Status = '{_selectedInterStatus.Replace("'", "''")}' OR Status = '{_selectedInterStatus.Replace("'", "''") & "(Reintroduced)"}')"
             End If
 
             ' Add Search Filter
@@ -2722,6 +2804,344 @@ Class InterchangeablePage
                     End If
                 End If
             End If
+        End If
+    End Sub
+    ' --- Dashboard Data Logic ---
+
+    Private Sub LoadDashboardCycles()
+        Try
+            Dim dt = _mySql.ReadDatatable("SELECT DISTINCT CycleName FROM interchangeability ORDER BY CycleName DESC")
+            ComboDashboardCycle.Items.Clear()
+            For Each row As DataRow In dt.Rows
+                ComboDashboardCycle.Items.Add(row("CycleName").ToString())
+            Next
+            If ComboDashboardCycle.Items.Count > 0 Then
+                ComboDashboardCycle.SelectedIndex = 0
+            End If
+        Catch ex As Exception
+            MessageBox.Show("Error loading dashboard cycles: " & ex.Message, "Error", MessageBoxButton.OK, MessageBoxImage.Error)
+        End Try
+    End Sub
+
+    Private Sub ComboDashboardCycle_SelectionChanged(sender As Object, e As SelectionChangedEventArgs)
+        LoadDashboardData()
+    End Sub
+
+    Private Sub CycleDashboardTabView_MouseDown(sender As Object, e As MouseButtonEventArgs)
+        CycleDashboardTabView.Focus()
+    End Sub
+
+    Private Sub LoadDashboardData()
+        If ComboDashboardCycle.SelectedItem Is Nothing Then Return
+        Dim cycle = ComboDashboardCycle.SelectedItem.ToString()
+        Dim safeCycle = cycle.Replace("'", "''")
+
+        Try
+            Dim issueColor As String = "Yellow"
+            Dim receiveColor As String = "Green"
+            If cycle.Contains("Green", StringComparison.OrdinalIgnoreCase) Then
+                issueColor = "Green"
+                receiveColor = "Yellow"
+            End If
+
+            TxtIssueGaugeColor.Text = issueColor & " gauges"
+            TxtReceiveGaugeColor.Text = receiveColor & " gauges"
+            
+            ' KPI Stats
+            Dim getStats = Function(targetColor As String) As (Total As Integer, Done As Integer, Pending As Integer, WOP As Integer)
+                               Dim q = $"SELECT Status, COUNT(*) as Cnt FROM interchangeability WHERE CycleName = '{safeCycle}' AND Color = '{targetColor}' GROUP BY Status"
+                               Dim dtRes = _mySql.ReadDatatable(q)
+                               Dim done = 0
+                               Dim pending = 0
+                               Dim wop = 0
+                               For Each row As DataRow In dtRes.Rows
+                                   Dim s = row("Status").ToString()
+                                   Dim c = Convert.ToInt32(row("Cnt"))
+                                   If s = "Issued" OrElse s = "Received" Then done += c
+                                   If s = "Pending" Then pending += c
+                                   If s = "WOP" OrElse s = "Write off" Then wop += c
+                               Next
+                               Return (done + pending + wop, done, pending, wop)
+                           End Function
+
+            Dim issueStats = getStats(issueColor)
+            TxtDashboardIssueTotal.Text = issueStats.Total.ToString()
+            TxtDashboardIssued.Text = issueStats.Done.ToString()
+            TxtDashboardIssuePending.Text = issueStats.Pending.ToString()
+            TxtDashboardIssueWop.Text = issueStats.WOP.ToString()
+            
+            Dim receiveStats = getStats(receiveColor)
+            TxtDashboardReceiveTotal.Text = receiveStats.Total.ToString()
+            TxtDashboardReceived.Text = receiveStats.Done.ToString()
+            TxtDashboardReceivePending.Text = receiveStats.Pending.ToString()
+            TxtDashboardReceiveWop.Text = receiveStats.WOP.ToString()
+
+            ' 1. Department Performance (Stacked Row)
+            _dashboardIssueColor = issueColor
+            _dashboardReceiveColor = receiveColor
+            
+            Dim deptQ = $"SELECT Department, " &
+                        $"SUM(CASE WHEN Color='{issueColor}' AND Status='Issued' THEN 1 ELSE 0 END) as IssueDone, " &
+                        $"SUM(CASE WHEN Color='{issueColor}' AND Status='Pending' THEN 1 ELSE 0 END) as IssuePending, " &
+                        $"SUM(CASE WHEN Color='{receiveColor}' AND Status='Received' THEN 1 ELSE 0 END) as ReceiveDone, " &
+                        $"SUM(CASE WHEN Color='{receiveColor}' AND Status='Pending' THEN 1 ELSE 0 END) as ReceivePending " &
+                        $"FROM interchangeability WHERE CycleName='{safeCycle}' AND Status NOT IN ('WOP', 'Write off') GROUP BY Department"
+            Dim deptDt = _mySql.ReadDatatable(deptQ)
+            
+            _deptPerformanceData.Clear()
+            For Each r As DataRow In deptDt.Rows
+                Dim d = New DeptPerformanceData() With {
+                    .Department = r("Department").ToString(),
+                    .IssueDone = Convert.ToDouble(r("IssueDone")),
+                    .IssuePending = Convert.ToDouble(r("IssuePending")),
+                    .ReceiveDone = Convert.ToDouble(r("ReceiveDone")),
+                    .ReceivePending = Convert.ToDouble(r("ReceivePending"))
+                }
+                d.TotalVolume = d.IssueDone + d.IssuePending + d.ReceiveDone + d.ReceivePending
+                _deptPerformanceData.Add(d)
+            Next
+            
+            RenderDepartmentPerformanceChart()
+
+            ' 2. Issue Status Pie
+            Dim iPieVals = New List(Of LiveChartsCore.ISeries)()
+            Dim iTotal As Double = 0
+            Dim iPieQ = $"SELECT Status, COUNT(*) as Cnt FROM interchangeability WHERE CycleName='{safeCycle}' AND Color='{issueColor}' AND Status IN ('Issued', 'Pending', 'WOP', 'Write off') GROUP BY Status"
+            Dim iPieDt = _mySql.ReadDatatable(iPieQ)
+            
+            Dim issueDoneCount As Double = 0
+            Dim issuePendingCount As Double = 0
+            
+            For Each r As DataRow In iPieDt.Rows
+                Dim v = Convert.ToDouble(r("Cnt"))
+                Dim status = r("Status").ToString()
+                iTotal += v
+                iPieVals.Add(New LiveChartsCore.SkiaSharpView.PieSeries(Of Double) With { .Values = {v}, .Name = status, .HoverPushout = 0 })
+                
+                If status = "Issued" Then
+                    issueDoneCount += v
+                ElseIf status = "Pending" Then
+                    issuePendingCount += v
+                End If
+            Next
+            
+            Dim issueWorkload = issueDoneCount + issuePendingCount
+            If issueWorkload > 0 Then
+                Dim issuePct = Math.Round((issueDoneCount / issueWorkload) * 100, 1)
+                TxtIssuePieTitle.Text = $"Issue Status ({issuePct}% completed)"
+            Else
+                TxtIssuePieTitle.Text = "Issue Status"
+            End If
+            
+            _dashboardVm.IssuePieSeries = iPieVals.ToArray()
+            _dashboardVm.IssuePieTotal = iTotal
+
+            ' 3. Receive Status Pie
+            Dim rPieVals = New List(Of LiveChartsCore.ISeries)()
+            Dim rTotal As Double = 0
+            Dim rPieQ = $"SELECT Status, COUNT(*) as Cnt FROM interchangeability WHERE CycleName='{safeCycle}' AND Color='{receiveColor}' AND Status IN ('Received', 'Pending', 'WOP', 'Write off') GROUP BY Status"
+            Dim rPieDt = _mySql.ReadDatatable(rPieQ)
+            
+            Dim receiveDoneCount As Double = 0
+            Dim receivePendingCount As Double = 0
+            
+            For Each r As DataRow In rPieDt.Rows
+                Dim v = Convert.ToDouble(r("Cnt"))
+                Dim status = r("Status").ToString()
+                rTotal += v
+                rPieVals.Add(New LiveChartsCore.SkiaSharpView.PieSeries(Of Double) With { .Values = {v}, .Name = status, .HoverPushout = 0 })
+                
+                If status = "Received" Then
+                    receiveDoneCount += v
+                ElseIf status = "Pending" Then
+                    receivePendingCount += v
+                End If
+            Next
+            
+            Dim receiveWorkload = receiveDoneCount + receivePendingCount
+            If receiveWorkload > 0 Then
+                Dim receivePct = Math.Round((receiveDoneCount / receiveWorkload) * 100, 1)
+                TxtReceivePieTitle.Text = $"Receive Status ({receivePct}% completed)"
+            Else
+                TxtReceivePieTitle.Text = "Receive Status"
+            End If
+            
+            _dashboardVm.ReceivePieSeries = rPieVals.ToArray()
+            _dashboardVm.ReceivePieTotal = rTotal
+
+            ' 4. Daily Cycle Status (Trend Line)
+            Dim tDates = New List(Of String)()
+            Dim tVals = New List(Of Double)()
+            Dim tQ = $"SELECT ActionDate as Dt, COUNT(*) as Cnt FROM interchangeability WHERE CycleName='{safeCycle}' AND Status IN ('Issued', 'Received', 'WOP', 'Write off', 'Pending') GROUP BY ActionDate ORDER BY ActionDate"
+            Dim tDt = _mySql.ReadDatatable(tQ)
+            For Each r As DataRow In tDt.Rows
+                Dim dStr = r("Dt").ToString()
+                If TypeOf r("Dt") Is DateTime Then dStr = DirectCast(r("Dt"), DateTime).ToString("MM/dd")
+                tDates.Add(dStr)
+                tVals.Add(Convert.ToDouble(r("Cnt")))
+            Next
+            _dashboardVm.TrendSeries = { New LiveChartsCore.SkiaSharpView.LineSeries(Of Double) With { .Values = tVals, .Name = "Daily Activity", .GeometrySize = 8 } }
+            _dashboardVm.TrendXAxes = { New LiveChartsCore.SkiaSharpView.Axis With { .Labels = tDates } }
+
+            ' 5. Gauge Types
+            Dim gQ = $"SELECT InstrumentName, COUNT(*) as Cnt FROM interchangeability WHERE CycleName='{safeCycle}' AND Color='{issueColor}' GROUP BY InstrumentName ORDER BY Cnt DESC LIMIT 10"
+            Dim gDt = _mySql.ReadDatatable(gQ)
+            Dim gNames = New List(Of String)()
+            Dim gVals = New List(Of Double)()
+            For Each r As DataRow In gDt.Rows
+                gNames.Add(r("InstrumentName").ToString())
+                gVals.Add(Convert.ToDouble(r("Cnt")))
+            Next
+            _dashboardVm.GaugeTypeSeries = { New LiveChartsCore.SkiaSharpView.RowSeries(Of Double) With { 
+                .Values = gVals, 
+                .Name = "Count",
+                .XToolTipLabelFormatter = Function(point) "Count: " & point.Model.ToString()
+            } }
+            _dashboardVm.GaugeTypeYAxes = { New LiveChartsCore.SkiaSharpView.Axis With { .Labels = gNames, .MinStep = 1, .ForceStepToMin = True, .TextSize = 11 } }
+            
+            ' 6. Department Details Table
+            Dim detQ = $"SELECT Department, " &
+                       $"SUM(CASE WHEN Color='{issueColor}' AND Status NOT IN ('WOP', 'Write off') THEN 1 ELSE 0 END) as IssueOp, " &
+                       $"SUM(CASE WHEN Color='{issueColor}' AND Status='Issued' THEN 1 ELSE 0 END) as IssueDone, " &
+                       $"SUM(CASE WHEN Color='{issueColor}' AND Status='Pending' THEN 1 ELSE 0 END) as IssuePending, " &
+                       $"SUM(CASE WHEN Color='{issueColor}' AND Status IN ('WOP', 'Write off') THEN 1 ELSE 0 END) as IssueWop, " &
+                       $"SUM(CASE WHEN Color='{receiveColor}' AND Status NOT IN ('WOP', 'Write off') THEN 1 ELSE 0 END) as RecOp, " &
+                       $"SUM(CASE WHEN Color='{receiveColor}' AND Status='Received' THEN 1 ELSE 0 END) as RecDone, " &
+                       $"SUM(CASE WHEN Color='{receiveColor}' AND Status='Pending' THEN 1 ELSE 0 END) as RecPending, " &
+                       $"SUM(CASE WHEN Color='{receiveColor}' AND Status IN ('WOP', 'Write off') THEN 1 ELSE 0 END) as RecWop " &
+                       $"FROM interchangeability WHERE CycleName='{safeCycle}' GROUP BY Department ORDER BY Department"
+            Dim detDt = _mySql.ReadDatatable(detQ)
+            Dim detList As New List(Of DepartmentDetailItem)
+            For Each r As DataRow In detDt.Rows
+                detList.Add(New DepartmentDetailItem With {
+                    .DepartmentName = r("Department").ToString(),
+                    .IssueOperational = Convert.ToInt32(r("IssueOp")),
+                    .IssuedCount = Convert.ToInt32(r("IssueDone")),
+                    .IssuePendingCount = Convert.ToInt32(r("IssuePending")),
+                    .IssueEligible = Convert.ToInt32(r("IssueOp")),
+                    .IssueWopWor = Convert.ToInt32(r("IssueWop")),
+                    .ReceiveOperational = Convert.ToInt32(r("RecOp")),
+                    .ReceivedCount = Convert.ToInt32(r("RecDone")),
+                    .ReceivePendingCount = Convert.ToInt32(r("RecPending")),
+                    .ReceiveWopWor = Convert.ToInt32(r("RecWop"))
+                })
+            Next
+            _dashboardVm.DepartmentDetails.Clear()
+            For Each itm In detList
+                _dashboardVm.DepartmentDetails.Add(itm)
+            Next
+
+            ' 7. Recent Activity Feed
+            Dim actQ = $"SELECT ControlNo as ToolID, Department, Color, Status, ActionDate, ActionTime FROM interchangeability WHERE CycleName='{safeCycle}' ORDER BY ActionDate DESC, ActionTime DESC LIMIT 15"
+            Dim actDt = _mySql.ReadDatatable(actQ)
+            Dim actList As New List(Of RecentActivityItem)
+            For Each r As DataRow In actDt.Rows
+                Dim c = r("Color").ToString()
+                Dim s = r("Status").ToString()
+                Dim dt = DateTime.Now
+                If r("ActionDate") IsNot DBNull.Value AndAlso TypeOf r("ActionDate") Is DateTime Then
+                    dt = DirectCast(r("ActionDate"), DateTime)
+                    If r("ActionTime") IsNot DBNull.Value AndAlso TypeOf r("ActionTime") Is TimeSpan Then
+                        dt = dt.Date.Add(DirectCast(r("ActionTime"), TimeSpan))
+                    End If
+                End If
+                Dim sColor = "#64748B"
+                If s = "Received" Then sColor = "#16A34A"
+                If s = "Issued" Then sColor = "#3B82F6"
+                If s = "WOP" OrElse s = "Write off" Then sColor = "#EF4444"
+                If s = "Pending" Then sColor = "#F59E0B"
+                actList.Add(New RecentActivityItem With {
+                    .ToolId = r("ToolID").ToString(),
+                    .Description = $"{r("Department")} - {c}",
+                    .Status = s,
+                    .StatusColor = sColor,
+                    .DateString = dt.ToString("dd MMM, HH:mm")
+                })
+            Next
+            _dashboardVm.RecentActivities.Clear()
+            For Each itm In actList
+                _dashboardVm.RecentActivities.Add(itm)
+            Next
+
+        Catch ex As Exception
+            MessageBox.Show("Error loading dashboard data: " & ex.Message, "Error", MessageBoxButton.OK, MessageBoxImage.Error)
+        End Try
+    End Sub
+
+    Private Sub RbDeptFilter_Checked(sender As Object, e As RoutedEventArgs)
+        If _dashboardVm IsNot Nothing AndAlso _deptPerformanceData IsNot Nothing AndAlso _deptPerformanceData.Count > 0 Then
+            RenderDepartmentPerformanceChart()
+        End If
+    End Sub
+
+    Private Sub RenderDepartmentPerformanceChart()
+        Dim isTop12 = RbTop12.IsChecked.GetValueOrDefault(True)
+        
+        Dim filteredData = _deptPerformanceData.OrderByDescending(Function(x) x.TotalVolume).ToList()
+        If isTop12 Then
+            filteredData = filteredData.Take(12).ToList()
+        End If
+        
+        ' Sort ascending by volume so largest is at top (since RowSeries renders bottom-up)
+        filteredData = filteredData.OrderBy(Function(x) x.TotalVolume).ToList()
+
+        Dim depts = New List(Of String)()
+        Dim issueDoneVals = New List(Of Double)()
+        Dim issuePendingVals = New List(Of Double)()
+        Dim receiveDoneVals = New List(Of Double)()
+        Dim receivePendingVals = New List(Of Double)()
+        
+        For Each d In filteredData
+            depts.Add(d.Department)
+            issueDoneVals.Add(d.IssueDone)
+            issuePendingVals.Add(d.IssuePending)
+            receiveDoneVals.Add(d.ReceiveDone)
+            receivePendingVals.Add(d.ReceivePending)
+        Next
+        
+        ' Create series with StackGroups (Issue=1, Receive=2)
+        ' Using SolidColorPaint for colors:
+        ' Issue Done (Dark Blue), Issue Pending (Light Blue)
+        ' Receive Done (Dark Green), Receive Pending (Light Green)
+        
+        Dim issueColorLabel = If(_dashboardIssueColor = "Green", "Green", "Yellow")
+        Dim receiveColorLabel = If(_dashboardReceiveColor = "Green", "Green", "Yellow")
+
+        _dashboardVm.DepartmentSeries = {
+            New LiveChartsCore.SkiaSharpView.StackedRowSeries(Of Double) With { 
+                .Values = issueDoneVals, .Name = $"{issueColorLabel} issued", 
+                .StackGroup = 1, .MaxBarWidth = 15,
+                .Fill = New LiveChartsCore.SkiaSharpView.Painting.SolidColorPaint(SkiaSharp.SKColors.RoyalBlue) 
+            },
+            New LiveChartsCore.SkiaSharpView.StackedRowSeries(Of Double) With { 
+                .Values = issuePendingVals, .Name = $"{issueColorLabel} pending", 
+                .StackGroup = 1, .MaxBarWidth = 15,
+                .Fill = New LiveChartsCore.SkiaSharpView.Painting.SolidColorPaint(SkiaSharp.SKColors.LightBlue) 
+            },
+            New LiveChartsCore.SkiaSharpView.StackedRowSeries(Of Double) With { 
+                .Values = receiveDoneVals, .Name = $"{receiveColorLabel} received", 
+                .StackGroup = 2, .MaxBarWidth = 15,
+                .Fill = New LiveChartsCore.SkiaSharpView.Painting.SolidColorPaint(SkiaSharp.SKColors.SeaGreen) 
+            },
+            New LiveChartsCore.SkiaSharpView.StackedRowSeries(Of Double) With { 
+                .Values = receivePendingVals, .Name = $"{receiveColorLabel} pending", 
+                .StackGroup = 2, .MaxBarWidth = 15,
+                .Fill = New LiveChartsCore.SkiaSharpView.Painting.SolidColorPaint(SkiaSharp.SKColors.LightGreen) 
+            }
+        }
+        
+        _dashboardVm.DepartmentYAxes = { New LiveChartsCore.SkiaSharpView.Axis With { .Labels = depts, .MinStep = 1, .ForceStepToMin = True, .TextSize = 11 } }
+        
+        ' Adjust chart height dynamically based on the number of items to prevent label hiding
+        DeptPerformanceChart.Height = Math.Max(300, filteredData.Count * 30)
+    End Sub
+    Private Sub BtnPullUpToggle_Click(sender As Object, e As RoutedEventArgs)
+        If PageTitle.Visibility = Visibility.Visible Then
+            PageTitle.Visibility = Visibility.Collapsed
+            BtnPullUpToggle.Content = "Pull Down"
+        Else
+            PageTitle.Visibility = Visibility.Visible
+            BtnPullUpToggle.Content = "Pull Up"
         End If
     End Sub
 

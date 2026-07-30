@@ -365,14 +365,21 @@
             <RowDefinition Height="*" />    <!-- Content -->
         </Grid.RowDefinitions>
 
-        <TextBlock Text="Inventory Management" FontSize="28" FontWeight="Bold" Foreground="#1E293B" Margin="0,0,0,24" />
+        <TextBlock x:Name="PageTitle" Text="Inventory Management" FontSize="28" FontWeight="Bold" Foreground="#1E293B" Margin="0,0,0,24" />
 
         <!-- Tab Header -->
-        <StackPanel Grid.Row="1" Orientation="Horizontal">
-            <Button Content="Inventory audit" Style="{StaticResource TabButtonStyle}" Tag="Selected" Name="BtnAudit" Click="TabButton_Click" />
-            <Button Content="Bulk Search" Style="{StaticResource TabButtonStyle}" Name="BtnBulk" Click="TabButton_Click" />
-            <Button Content="Exclusion List" Style="{StaticResource TabButtonStyle}" Name="BtnExclusion" Click="TabButton_Click" />
-        </StackPanel>
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Grid.Column="0" Orientation="Horizontal">
+                <Button Content="Inventory audit" Style="{StaticResource TabButtonStyle}" Tag="Selected" Name="BtnAudit" Click="TabButton_Click" />
+                <Button Content="Bulk Search" Style="{StaticResource TabButtonStyle}" Name="BtnBulk" Click="TabButton_Click" />
+                <Button Content="Exclusion List" Style="{StaticResource TabButtonStyle}" Name="BtnExclusion" Click="TabButton_Click" />
+            </StackPanel>
+            <Button Grid.Column="1" Content="Pull Up" Style="{StaticResource TabButtonStyle}" Background="White" Foreground="#1E293B" Name="BtnPullUpToggle" Click="BtnPullUpToggle_Click" Margin="0,0,0,0" />
+        </Grid>
 
         <!-- Content Area -->
         <Border Grid.Row="2" Background="White" CornerRadius="0,12,12,12" BorderBrush="#E2E8F0" BorderThickness="1" SnapsToDevicePixels="True">

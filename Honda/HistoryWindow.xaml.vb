@@ -81,11 +81,12 @@ Public Class HistoryWindow
             $"    IF((SELECT COUNT(*) FROM reintroduction r WHERE r.ControlNo = '{escapedCtrl}' AND r.CycleName = u.CycleName LIMIT 1) > 0, CONCAT(u.Status, '(Reintroduced)'), u.Status) " &
             $"END AS Action, " &
             $"MAX(u.Remarks) AS Remarks, " &
-            $"COALESCE(" &
-            $"  (SELECT w.DocumentPath FROM writeoff w WHERE w.ControlNo = '{escapedCtrl}' AND (w.CycleName = u.CycleName OR w.CycleName IS NULL OR w.CycleName = '') LIMIT 1), " &
-            $"  (SELECT t.DocumentPath FROM temporary_issuance t WHERE t.ControlNo = '{escapedCtrl}' AND t.CycleName = u.CycleName LIMIT 1), " &
-            $"  '' " &
-            $") AS DocumentPath, " &
+            $"CASE " &
+            $"  WHEN u.Status = 'Write off' THEN (SELECT w.DocumentPath FROM writeoff w WHERE w.ControlNo = '{escapedCtrl}' AND (w.CycleName = u.CycleName OR w.CycleName IS NULL OR w.CycleName = '') LIMIT 1) " &
+            $"  WHEN u.Status = 'Temp issuance' THEN (SELECT t.DocumentPath FROM temporary_issuance t WHERE t.ControlNo = '{escapedCtrl}' AND t.CycleName = u.CycleName LIMIT 1) " &
+            $"  WHEN u.Status = 'WOP' THEN (SELECT wop.uploaded_doc FROM wop wop WHERE wop.ControlNo = '{escapedCtrl}' AND wop.CycleName = u.CycleName LIMIT 1) " &
+            $"  ELSE '' " &
+            $"END AS DocumentPath, " &
             $"IF(u.CycleName IS NULL OR u.CycleName = '' OR u.CycleName = 'N/A', 0, " &
             $"   (CAST(SUBSTRING_INDEX(SUBSTRING_INDEX(u.CycleName, '''', -1), ' ', 1) AS UNSIGNED) * 10 + IF(LEFT(u.CycleName, 3) = 'Jul', 2, 1))) AS SortOrder " &
             $"FROM ({sbUnion}) AS u " &
@@ -117,14 +118,22 @@ Public Class HistoryWindow
         Dim link As Documents.Hyperlink = TryCast(sender, Documents.Hyperlink)
         If link IsNot Nothing AndAlso link.Tag IsNot Nothing Then
             Dim filePath As String = link.Tag.ToString()
-            If Not String.IsNullOrEmpty(filePath) AndAlso System.IO.File.Exists(filePath) Then
-                Try
-                    Process.Start(New ProcessStartInfo(filePath) With {.UseShellExecute = True})
-                Catch ex As Exception
-                    MessageBox.Show("Could not open PDF: " & ex.Message, "Error", MessageBoxButton.OK, MessageBoxImage.Error)
-                End Try
-            Else
-                MessageBox.Show("File path is empty or file does not exist. It may not have been uploaded.", "File Not Found", MessageBoxButton.OK, MessageBoxImage.Information)
+            
+            If Not String.IsNullOrEmpty(filePath) Then
+                ' If it is a relative path (as returned by CopyFileToDocuments), combine it with the configured storage root
+                If Not System.IO.Path.IsPathRooted(filePath) Then
+                    filePath = System.IO.Path.Combine(ProjectSettings.GetFileStorageRoot(), filePath)
+                End If
+
+                If System.IO.File.Exists(filePath) Then
+                    Try
+                        Process.Start(New ProcessStartInfo(filePath) With {.UseShellExecute = True})
+                    Catch ex As Exception
+                        MessageBox.Show("Could not open PDF: " & ex.Message, "Error", MessageBoxButton.OK, MessageBoxImage.Error)
+                    End Try
+                Else
+                    MessageBox.Show("File path is empty or file does not exist. It may not have been uploaded." & vbCrLf & "Searched path: " & filePath, "File Not Found", MessageBoxButton.OK, MessageBoxImage.Information)
+                End If
             End If
         End If
     End Sub

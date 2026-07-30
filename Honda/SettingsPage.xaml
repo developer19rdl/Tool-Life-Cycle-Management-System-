@@ -505,7 +505,8 @@
                                                     <Run Text="  ├─ 📁 Interchangeability"/><LineBreak/>
                                                     <Run Text="  │    ├─ 📁 Reintroduction"/><LineBreak/>
                                                     <Run Text="  │    ├─ 📁 WriteOff"/><LineBreak/>
-                                                    <Run Text="  │    └─ 📁 TempIssuance"/><LineBreak/>
+                                                    <Run Text="  │    ├─ 📁 TempIssuance"/><LineBreak/>
+                                                    <Run Text="  │    └─ 📁 WOP"/><LineBreak/>
                                                     <Run Text="  ├─ 📁 Calibration"/><LineBreak/>
                                                     <Run Text="  │    ├─ 📁 Reports"/><LineBreak/>
                                                     <Run Text="  │    └─ 📁 Masters"/><LineBreak/>
