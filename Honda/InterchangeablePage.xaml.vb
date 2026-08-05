@@ -40,6 +40,7 @@ Class InterchangeablePage
     Private _deptPerformanceData As New List(Of DeptPerformanceData)()
     Private _dashboardIssueColor As String = "Yellow"
     Private _dashboardReceiveColor As String = "Green"
+    Private _trendDates As New List(Of String)()
 
     ' Dashboard ViewModel
     Private _dashboardVm As New CycleDashboardViewModel()
@@ -1767,6 +1768,7 @@ Class InterchangeablePage
                 ' Now handled automatically inside InsertInterchangeRecord
                 If _mySql.InsertInterchangeRecord(selectedCycle, _currentContextControlNo, _currentContextDept, _currentContextName, _currentContextSize, _currentContextColor, "Received", rfidWin.Remarks, rfidWin.RfidTag) Then
                     _currentContextStatus = "Received"
+                    _mySql.UpdateSpareRFID(_currentContextControlNo, rfidWin.RfidTag)
                 End If
             End If
         ElseIf action = "WOP" Then
@@ -1857,6 +1859,7 @@ Class InterchangeablePage
                     _currentContextDept, _currentContextName, _currentContextSize,
                     _currentContextColor, "Received", rfidWin.Remarks, rfidWin.RfidTag) Then
                 _currentContextStatus = "Received"
+                _mySql.UpdateSpareRFID(_currentContextControlNo, rfidWin.RfidTag)
             End If
             LoadInterchangeData()
             EvaluateActionButtons()
@@ -2730,6 +2733,7 @@ Class InterchangeablePage
         If rfidWin.ShowDialog() = True Then
             If _mySql.UpdateLinkedRFID(_currentContextControlNo, selectedCycle, rfidWin.RfidTag) Then
                 ' Only the RFID tag was updated. No new logs were created.
+                _mySql.UpdateSpareRFID(_currentContextControlNo, rfidWin.RfidTag)
             End If
             LoadInterchangeData()
             EvaluateActionButtons()
@@ -2847,6 +2851,11 @@ Class InterchangeablePage
             TxtIssueGaugeColor.Text = issueColor & " gauges"
             TxtReceiveGaugeColor.Text = receiveColor & " gauges"
             
+            ' Update department table headers dynamically
+            TxtIssueColumnHeader.Text = issueColor.ToUpper() & " ISSUE"
+            TxtReceiveColumnHeader.Text = receiveColor.ToUpper() & " RECEIVE"
+            TxtDeptTableSubtitle.Text = issueColor & " issue and " & receiveColor.ToLower() & " receive shown independently"
+            
             ' KPI Stats
             Dim getStats = Function(targetColor As String) As (Total As Integer, Done As Integer, Pending As Integer, WOP As Integer)
                                Dim q = $"SELECT Status, COUNT(*) as Cnt FROM interchangeability WHERE CycleName = '{safeCycle}' AND Color = '{targetColor}' GROUP BY Status"
@@ -2906,7 +2915,7 @@ Class InterchangeablePage
             ' 2. Issue Status Pie
             Dim iPieVals = New List(Of LiveChartsCore.ISeries)()
             Dim iTotal As Double = 0
-            Dim iPieQ = $"SELECT Status, COUNT(*) as Cnt FROM interchangeability WHERE CycleName='{safeCycle}' AND Color='{issueColor}' AND Status IN ('Issued', 'Pending', 'WOP', 'Write off') GROUP BY Status"
+            Dim iPieQ = $"SELECT Status, COUNT(*) as Cnt FROM interchangeability WHERE CycleName='{safeCycle}' AND Color='{issueColor}' AND Status IN ('Issued', 'Pending') GROUP BY Status"
             Dim iPieDt = _mySql.ReadDatatable(iPieQ)
             
             Dim issueDoneCount As Double = 0
@@ -2939,7 +2948,7 @@ Class InterchangeablePage
             ' 3. Receive Status Pie
             Dim rPieVals = New List(Of LiveChartsCore.ISeries)()
             Dim rTotal As Double = 0
-            Dim rPieQ = $"SELECT Status, COUNT(*) as Cnt FROM interchangeability WHERE CycleName='{safeCycle}' AND Color='{receiveColor}' AND Status IN ('Received', 'Pending', 'WOP', 'Write off') GROUP BY Status"
+            Dim rPieQ = $"SELECT Status, COUNT(*) as Cnt FROM interchangeability WHERE CycleName='{safeCycle}' AND Color='{receiveColor}' AND Status IN ('Received', 'Pending') GROUP BY Status"
             Dim rPieDt = _mySql.ReadDatatable(rPieQ)
             
             Dim receiveDoneCount As Double = 0
@@ -2982,6 +2991,7 @@ Class InterchangeablePage
             Next
             _dashboardVm.TrendSeries = { New LiveChartsCore.SkiaSharpView.LineSeries(Of Double) With { .Values = tVals, .Name = "Daily Activity", .GeometrySize = 8 } }
             _dashboardVm.TrendXAxes = { New LiveChartsCore.SkiaSharpView.Axis With { .Labels = tDates } }
+            _trendDates = tDates
 
             ' 5. Gauge Types
             Dim gQ = $"SELECT InstrumentName, COUNT(*) as Cnt FROM interchangeability WHERE CycleName='{safeCycle}' AND Color='{issueColor}' GROUP BY InstrumentName ORDER BY Cnt DESC LIMIT 10"
@@ -3108,33 +3118,49 @@ Class InterchangeablePage
         Dim receiveColorLabel = If(_dashboardReceiveColor = "Green", "Green", "Yellow")
 
         _dashboardVm.DepartmentSeries = {
-            New LiveChartsCore.SkiaSharpView.StackedRowSeries(Of Double) With { 
-                .Values = issueDoneVals, .Name = $"{issueColorLabel} issued", 
+            New LiveChartsCore.SkiaSharpView.StackedRowSeries(Of Double) With {
+                .Values = issueDoneVals, .Name = $"{issueColorLabel} issued",
                 .StackGroup = 1, .MaxBarWidth = 15,
-                .Fill = New LiveChartsCore.SkiaSharpView.Painting.SolidColorPaint(SkiaSharp.SKColors.RoyalBlue) 
+                .Fill = New LiveChartsCore.SkiaSharpView.Painting.SolidColorPaint(SkiaSharp.SKColors.RoyalBlue)
             },
-            New LiveChartsCore.SkiaSharpView.StackedRowSeries(Of Double) With { 
-                .Values = issuePendingVals, .Name = $"{issueColorLabel} pending", 
+            New LiveChartsCore.SkiaSharpView.StackedRowSeries(Of Double) With {
+                .Values = issuePendingVals, .Name = $"{issueColorLabel} pending",
                 .StackGroup = 1, .MaxBarWidth = 15,
-                .Fill = New LiveChartsCore.SkiaSharpView.Painting.SolidColorPaint(SkiaSharp.SKColors.LightBlue) 
+                .Fill = New LiveChartsCore.SkiaSharpView.Painting.SolidColorPaint(SkiaSharp.SKColors.LightBlue)
             },
-            New LiveChartsCore.SkiaSharpView.StackedRowSeries(Of Double) With { 
-                .Values = receiveDoneVals, .Name = $"{receiveColorLabel} received", 
+            New LiveChartsCore.SkiaSharpView.StackedRowSeries(Of Double) With {
+                .Values = receiveDoneVals, .Name = $"{receiveColorLabel} received",
                 .StackGroup = 2, .MaxBarWidth = 15,
-                .Fill = New LiveChartsCore.SkiaSharpView.Painting.SolidColorPaint(SkiaSharp.SKColors.SeaGreen) 
+                .Fill = New LiveChartsCore.SkiaSharpView.Painting.SolidColorPaint(SkiaSharp.SKColors.SeaGreen)
             },
-            New LiveChartsCore.SkiaSharpView.StackedRowSeries(Of Double) With { 
-                .Values = receivePendingVals, .Name = $"{receiveColorLabel} pending", 
+            New LiveChartsCore.SkiaSharpView.StackedRowSeries(Of Double) With {
+                .Values = receivePendingVals, .Name = $"{receiveColorLabel} pending",
                 .StackGroup = 2, .MaxBarWidth = 15,
-                .Fill = New LiveChartsCore.SkiaSharpView.Painting.SolidColorPaint(SkiaSharp.SKColors.LightGreen) 
+                .Fill = New LiveChartsCore.SkiaSharpView.Painting.SolidColorPaint(SkiaSharp.SKColors.LightGreen)
             }
         }
-        
+
         _dashboardVm.DepartmentYAxes = { New LiveChartsCore.SkiaSharpView.Axis With { .Labels = depts, .MinStep = 1, .ForceStepToMin = True, .TextSize = 11 } }
         
         ' Adjust chart height dynamically based on the number of items to prevent label hiding
         DeptPerformanceChart.Height = Math.Max(300, filteredData.Count * 30)
     End Sub
+    Private Sub TrendChart_DataPointerDown(sender As Object, e As IEnumerable(Of LiveChartsCore.Kernel.ChartPoint))
+        Dim point = e.FirstOrDefault()
+        If point Is Nothing Then Return
+
+        Dim idx = CInt(point.Coordinate.SecondaryValue)
+        If idx < 0 OrElse idx >= _trendDates.Count Then Return
+
+        Dim clickedDate = _trendDates(idx)
+        Dim cycleName = If(ComboDashboardCycle.SelectedItem?.ToString(), "")
+        If String.IsNullOrEmpty(cycleName) Then Return
+
+        Dim win As New DailyActivityWindow(cycleName, clickedDate)
+        win.Owner = Window.GetWindow(Me)
+        win.ShowDialog()
+    End Sub
+
     Private Sub BtnPullUpToggle_Click(sender As Object, e As RoutedEventArgs)
         If PageTitle.Visibility = Visibility.Visible Then
             PageTitle.Visibility = Visibility.Collapsed
@@ -3144,5 +3170,6 @@ Class InterchangeablePage
             BtnPullUpToggle.Content = "Pull Up"
         End If
     End Sub
+
 
 End Class

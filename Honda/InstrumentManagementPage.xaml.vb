@@ -128,6 +128,13 @@ Public Class InstrumentManagementPage
         LoadData()
     End Sub
 
+    Private Sub TxtSearch_KeyDown(sender As Object, e As KeyEventArgs)
+        If e.Key = Key.Enter Then
+            LoadData()
+            e.Handled = True
+        End If
+    End Sub
+
     Private Sub BtnToggleFilter_Click(sender As Object, e As RoutedEventArgs)
         If FilterContainer.Visibility = Visibility.Collapsed Then
             FilterContainer.Visibility = Visibility.Visible
@@ -215,6 +222,22 @@ Public Class InstrumentManagementPage
         End If
         
         LoadData()
+    End Sub
+
+    Private Sub MenuSendToSpare_Click(sender As Object, e As RoutedEventArgs)
+        If InstrumentsDataGrid.SelectedItem Is Nothing Then Return
+        Dim selectedRow As DataRowView = DirectCast(InstrumentsDataGrid.SelectedItem, DataRowView)
+        Dim ctrlNo = selectedRow("ControlNo").ToString()
+        Dim instrName = selectedRow("InstrumentName").ToString()
+
+        Dim result = _mySql.AddToSpare(ctrlNo, "Instrument", instrName)
+        If result = "Success" Then
+            MessageBox.Show($"{ctrlNo} added to Spare successfully.", "Success", MessageBoxButton.OK, MessageBoxImage.Information)
+        ElseIf result = "RFID not linked" Then
+            MessageBox.Show($"RFID not linked for {ctrlNo}. Cannot add to Spare.", "Warning", MessageBoxButton.OK, MessageBoxImage.Warning)
+        Else
+            MessageBox.Show(result, "Error", MessageBoxButton.OK, MessageBoxImage.Error)
+        End If
     End Sub
 
     Private Sub MenuMenuView_Click(sender As Object, e As RoutedEventArgs)

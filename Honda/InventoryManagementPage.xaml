@@ -139,10 +139,13 @@
         </Style>
 
         <Style x:Key="AuditDataGridStyle" TargetType="DataGrid">
-            <Setter Property="AutoGenerateColumns" Value="False" />
-            <Setter Property="IsReadOnly" Value="True" />
+            <Setter Property="Background" Value="White" />
             <Setter Property="BorderThickness" Value="0" />
-            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="RowHeaderWidth" Value="0" />
+            <Setter Property="AutoGenerateColumns" Value="False" />
+            <Setter Property="CanUserAddRows" Value="False" />
+            <Setter Property="CanUserDeleteRows" Value="False" />
+            <Setter Property="IsReadOnly" Value="True" />
             <Setter Property="RowHeight" Value="40" />
             <Setter Property="ColumnHeaderHeight" Value="45" />
             <Setter Property="GridLinesVisibility" Value="Horizontal" />
@@ -150,6 +153,10 @@
             <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Auto" />
             <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto" />
             <Setter Property="ScrollViewer.CanContentScroll" Value="True" />
+            <Setter Property="EnableRowVirtualization" Value="True" />
+            <Setter Property="EnableColumnVirtualization" Value="True" />
+            <Setter Property="VirtualizingPanel.IsVirtualizing" Value="True" />
+            <Setter Property="VirtualizingPanel.VirtualizationMode" Value="Recycling" />
         </Style>
 
         <Style TargetType="DataGridColumnHeader">
@@ -377,6 +384,7 @@
                 <Button Content="Inventory audit" Style="{StaticResource TabButtonStyle}" Tag="Selected" Name="BtnAudit" Click="TabButton_Click" />
                 <Button Content="Bulk Search" Style="{StaticResource TabButtonStyle}" Name="BtnBulk" Click="TabButton_Click" />
                 <Button Content="Exclusion List" Style="{StaticResource TabButtonStyle}" Name="BtnExclusion" Click="TabButton_Click" />
+                <Button Content="Spare" Style="{StaticResource TabButtonStyle}" Name="BtnSpare" Click="TabButton_Click" />
             </StackPanel>
             <Button Grid.Column="1" Content="Pull Up" Style="{StaticResource TabButtonStyle}" Background="White" Foreground="#1E293B" Name="BtnPullUpToggle" Click="BtnPullUpToggle_Click" Margin="0,0,0,0" />
         </Grid>
@@ -996,6 +1004,80 @@
                             </Border>
                         </Grid>
                     </Grid>
+                </Grid>
+
+                <!-- Spare View -->
+                <Grid x:Name="SpareView" Visibility="Collapsed">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <StackPanel Grid.Row="0" Margin="0,0,0,16">
+                        <TextBlock Text="Spare" FontSize="20" FontWeight="Bold" Foreground="#1E293B" />
+                        <TextBlock Text="Scan and manage spare instruments." Foreground="#64748B" FontSize="13" Margin="0,4,0,0" />
+                    </StackPanel>
+
+                    <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,0,16">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,15,0">
+                            <RadioButton x:Name="RbSpareUSB" Content="USB Scan" GroupName="SpareScanMode" Margin="0,0,15,0" FontWeight="SemiBold" Foreground="#475569" VerticalAlignment="Center"/>
+                            <RadioButton x:Name="RbSpareGun" Content="RFID Gun Scan" IsChecked="True" GroupName="SpareScanMode" FontWeight="SemiBold" Foreground="#475569" VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <Button Content="Scan" Style="{StaticResource PrimaryButtonStyle}" Width="120" Height="38" x:Name="BtnSpareScan" Click="BtnScanning_Click" Margin="0,0,10,0" />
+                        <Button Content="Clear All" Style="{StaticResource OutlineButtonStyle}" Width="100" Height="38" x:Name="BtnClearSpare" Click="BtnClearSpare_Click" Margin="0,0,10,0" />
+                        <Button Content="Remove Selected" x:Name="BtnRemoveSpare" Style="{StaticResource DangerOutlineButtonStyle}" Width="140" Height="38" Click="BtnRemoveSpare_Click" IsEnabled="False" />
+                    </StackPanel>
+
+                    <Border Grid.Row="2" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8">
+                        <DataGrid x:Name="SpareDataGrid" Style="{StaticResource AuditDataGridStyle}">
+                            <DataGrid.RowStyle>
+                                <Style TargetType="DataGridRow" BasedOn="{StaticResource {x:Type DataGridRow}}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Found}" Value="Yes">
+                                            <Setter Property="Background" Value="#DCFCE7" /> <!-- Light Green -->
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding Found}" Value="No">
+                                            <Setter Property="Background" Value="#FEE2E2" /> <!-- Light Red -->
+                                        </DataTrigger>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter Property="Background" Value="#F1F5F9" />
+                                        </Trigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </DataGrid.RowStyle>
+                            <DataGrid.Columns>
+                                <DataGridTemplateColumn Header="Select" Width="60">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <CheckBox IsChecked="{Binding IsSelected, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center" VerticalAlignment="Center" Click="SpareCheckBox_Click" />
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+                                <DataGridTextColumn Header="Tag Number" Binding="{Binding RfidTag}" Width="180" ElementStyle="{StaticResource DataGridCellTextBlockStyle}" />
+                                <DataGridTextColumn Header="Instrument Name" Binding="{Binding InstrumentName}" Width="180" ElementStyle="{StaticResource DataGridCellTextBlockStyle}" />
+                                <DataGridTemplateColumn Header="Control No" Width="130">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <Button Content="{Binding ControlNo}" 
+                                                    Click="ControlNo_Click"
+                                                    Style="{StaticResource TextLinkButtonStyle}" 
+                                                    Margin="16,0" />
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+                                <DataGridTextColumn Header="Cycle" Binding="{Binding CycleName}" Width="150" ElementStyle="{StaticResource DataGridCellTextBlockStyle}" />
+                                <DataGridTextColumn Header="Dept" Binding="{Binding Department}" Width="130" ElementStyle="{StaticResource DataGridCellTextBlockStyle}" />
+                                <DataGridTextColumn Header="Date" Binding="{Binding ActionDate}" Width="100" ElementStyle="{StaticResource DataGridCellTextBlockStyle}" />
+                                <DataGridTextColumn Header="Time" Binding="{Binding ActionTime}" Width="90" ElementStyle="{StaticResource DataGridCellTextBlockStyle}" />
+                                <DataGridTextColumn Header="Color" Binding="{Binding Color}" Width="90" ElementStyle="{StaticResource DataGridCellTextBlockStyle}" />
+                                <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="120" ElementStyle="{StaticResource DataGridCellTextBlockStyle}" />
+                                <DataGridTextColumn Header="Calibrated" Binding="{Binding IsCalibrated}" Width="100" ElementStyle="{StaticResource DataGridCellTextBlockStyle}" />
+                                <DataGridTextColumn Header="Calibrated Date" Binding="{Binding CalibratedDate}" Width="140" ElementStyle="{StaticResource DataGridCellTextBlockStyle}" />
+                                <DataGridTextColumn Header="Calibration Status" Binding="{Binding CalibrationStatus}" Width="140" ElementStyle="{StaticResource DataGridCellTextBlockStyle}" />
+                            </DataGrid.Columns>
+                        </DataGrid>
+                    </Border>
                 </Grid>
             </Grid>
         </Border>

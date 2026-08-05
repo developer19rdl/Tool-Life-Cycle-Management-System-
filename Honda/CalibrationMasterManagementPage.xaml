@@ -197,7 +197,7 @@
                     </StackPanel>
 
                     <StackPanel Orientation="Horizontal" Grid.Column="1">
-                        <TextBox Width="200" x:Name="TxtSearch" Tag="Search masters..." />
+                        <TextBox Width="200" x:Name="TxtSearch" Tag="Search masters..." KeyDown="TxtSearch_KeyDown" />
                         <Button Style="{StaticResource ActionButtonStyle}" Width="40" Margin="4,0,0,0" x:Name="BtnSearch">
                             <Viewbox Width="18" Height="18">
                                 <Grid Width="16" Height="16">

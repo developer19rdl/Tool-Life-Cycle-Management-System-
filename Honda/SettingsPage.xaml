@@ -789,14 +789,66 @@
                                 <!-- Progress Log -->
                                 <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="8" Padding="2">
                                     <StackPanel>
+                                        <!-- Header Bar -->
                                         <Border Background="#1E293B" CornerRadius="7,7,0,0" Padding="14,8">
-                                            <StackPanel Orientation="Horizontal">
-                                                <Ellipse Width="10" Height="10" Fill="#EF4444" Margin="0,0,6,0"/>
-                                                <Ellipse Width="10" Height="10" Fill="#F59E0B" Margin="0,0,6,0"/>
-                                                <Ellipse Width="10" Height="10" Fill="#22C55E" Margin="0,0,12,0"/>
-                                                <TextBlock Text="Backup / Restore Log" FontSize="11" Foreground="#94A3B8" FontFamily="Consolas"/>
-                                            </StackPanel>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Grid.Column="0" Text="Backup / Restore Log" FontSize="11" Foreground="#94A3B8" FontFamily="Consolas" VerticalAlignment="Center"/>
+
+                                                <!-- Header Progress Badge (Percentage + ETA) -->
+                                                <StackPanel Grid.Column="1" Orientation="Horizontal" x:Name="PnlBackupProgressBadge" Visibility="Collapsed" VerticalAlignment="Center">
+                                                    <TextBlock x:Name="TxtBackupETABadge" Text="ETA: 00:00" FontSize="11" Foreground="#94A3B8" FontFamily="Consolas" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                                                    <Border Background="#10B981" CornerRadius="4" Padding="8,2">
+                                                        <TextBlock x:Name="TxtBackupPercentBadge" Text="0%" FontSize="11" FontWeight="Bold" Foreground="White" FontFamily="Consolas"/>
+                                                    </Border>
+                                                </StackPanel>
+                                            </Grid>
                                         </Border>
+
+                                        <!-- Progress Bar and Status Banner -->
+                                        <Border x:Name="PnlBackupProgressBarContainer" Background="#131C2E" BorderBrush="#1E293B" BorderThickness="0,0,0,1" Padding="14,10" Visibility="Collapsed">
+                                            <Grid>
+                                                <Grid.RowDefinitions>
+                                                    <RowDefinition Height="Auto"/>
+                                                    <RowDefinition Height="Auto"/>
+                                                </Grid.RowDefinitions>
+
+                                                <!-- Status Text and Percentage/ETA -->
+                                                <Grid Grid.Row="0" Margin="0,0,0,8">
+                                                    <TextBlock x:Name="TxtBackupProgressStatus" Text="Processing..." FontSize="12" Foreground="#38BDF8" FontFamily="Consolas" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                                        <TextBlock x:Name="TxtBackupPercentText" Text="0%" FontSize="12" Foreground="#4ADE80" FontFamily="Consolas" FontWeight="Bold"/>
+                                                        <TextBlock x:Name="TxtBackupETAText" Text=" • ETA: 00:00 remaining" FontSize="12" Foreground="#94A3B8" FontFamily="Consolas"/>
+                                                    </StackPanel>
+                                                </Grid>
+
+                                                <!-- Styled Progress Bar -->
+                                                <ProgressBar x:Name="BackupProgressBar" Grid.Row="1" Height="10" Minimum="0" Maximum="100" Value="0"
+                                                             Foreground="#22C55E" Background="#1E293B" BorderThickness="0">
+                                                    <ProgressBar.Template>
+                                                        <ControlTemplate TargetType="ProgressBar">
+                                                            <Grid x:Name="TemplateRoot">
+                                                                <Border Background="{TemplateBinding Background}" CornerRadius="5" />
+                                                                <Border x:Name="PART_Track" />
+                                                                <Border x:Name="PART_Indicator" HorizontalAlignment="Left" CornerRadius="5">
+                                                                    <Border.Background>
+                                                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                                                            <GradientStop Color="#3B82F6" Offset="0.0" />
+                                                                            <GradientStop Color="#10B981" Offset="1.0" />
+                                                                        </LinearGradientBrush>
+                                                                    </Border.Background>
+                                                                </Border>
+                                                            </Grid>
+                                                        </ControlTemplate>
+                                                    </ProgressBar.Template>
+                                                </ProgressBar>
+                                            </Grid>
+                                        </Border>
+
+                                        <!-- Log Text Display -->
                                         <ScrollViewer x:Name="BackupLogScroll" Height="160" VerticalScrollBarVisibility="Auto" Background="#0F172A">
                                             <TextBox x:Name="TxtBackupLog"
                                                      Background="Transparent" Foreground="#4ADE80"

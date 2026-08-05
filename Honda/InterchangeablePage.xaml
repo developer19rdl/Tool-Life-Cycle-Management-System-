@@ -898,7 +898,7 @@
                                 <!-- Active Target Set (Issue) -->
                                 <Border Grid.Column="0" Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="15">
                                     <StackPanel>
-                                        <TextBlock Text="ACTIVE ISSUE SET" FontSize="12" FontWeight="Bold" Foreground="#64748B" />
+                                        <TextBlock Text="ISSUE SET" FontSize="12" FontWeight="Bold" Foreground="#64748B" />
                                         <TextBlock x:Name="TxtIssueGaugeColor" Text="Yellow gauges" FontSize="20" FontWeight="Bold" Foreground="#1E293B" Margin="0,5,0,10" />
                                         
                                         <Grid>
@@ -919,7 +919,7 @@
                                 <!-- Outgoing Receive Set -->
                                 <Border Grid.Column="2" Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="15">
                                     <StackPanel>
-                                        <TextBlock Text="OUTGOING RECEIVE SET" FontSize="12" FontWeight="Bold" Foreground="#64748B" />
+                                        <TextBlock Text="RECEIVE SET" FontSize="12" FontWeight="Bold" Foreground="#64748B" />
                                         <TextBlock x:Name="TxtReceiveGaugeColor" Text="Green gauges" FontSize="20" FontWeight="Bold" Foreground="#1E293B" Margin="0,5,0,10" />
                                         
                                         <Grid>
@@ -938,18 +938,43 @@
                                 </Border>
                             </Grid>
                             
-                            <!-- Charts row 1: Department Performance & Status Doughnuts -->
+                            <!-- Charts row 1: Status Doughnuts -->
                             <Grid MinHeight="350" Margin="0,0,0,20">
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="2*" />
-                                    <ColumnDefinition Width="20" />
                                     <ColumnDefinition Width="1*" />
                                     <ColumnDefinition Width="20" />
                                     <ColumnDefinition Width="1*" />
                                 </Grid.ColumnDefinitions>
-                                
+
+                                <!-- Issue Status -->
+                                <Border Grid.Column="0" Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="15" Height="350" VerticalAlignment="Top">
+                                    <Grid>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="*" />
+                                        </Grid.RowDefinitions>
+                                        <TextBlock x:Name="TxtIssuePieTitle" Grid.Row="0" Text="Issue Status" FontWeight="Bold" FontSize="16" Foreground="#1E293B" Margin="0,0,0,10" />
+                                        <lvc:PieChart Grid.Row="1" Series="{Binding IssuePieSeries}" InitialRotation="-90" MaxAngle="360" LegendPosition="Bottom" />
+                                    </Grid>
+                                </Border>
+
+                                <!-- Receive Status -->
+                                <Border Grid.Column="2" Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="15" Height="350" VerticalAlignment="Top">
+                                    <Grid>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="*" />
+                                        </Grid.RowDefinitions>
+                                        <TextBlock x:Name="TxtReceivePieTitle" Grid.Row="0" Text="Receive Status" FontWeight="Bold" FontSize="16" Foreground="#1E293B" Margin="0,0,0,10" />
+                                        <lvc:PieChart Grid.Row="1" Series="{Binding ReceivePieSeries}" InitialRotation="-90" MaxAngle="360" LegendPosition="Bottom" />
+                                    </Grid>
+                                </Border>
+                            </Grid>
+
+                            <!-- Charts row 2: Department Performance -->
+                            <Grid MinHeight="350" Margin="0,0,0,20">
                                 <!-- Dept Performance -->
-                                <Border Grid.Column="0" Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="15">
+                                <Border Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="15">
                                     <Grid>
                                         <Grid.RowDefinitions>
                                             <RowDefinition Height="Auto" />
@@ -980,33 +1005,9 @@
                                         <lvc:CartesianChart x:Name="DeptPerformanceChart" Grid.Row="1" Series="{Binding DepartmentSeries}" XAxes="{Binding DepartmentXAxes}" YAxes="{Binding DepartmentYAxes}" LegendPosition="Top" LegendTextSize="12" />
                                     </Grid>
                                 </Border>
-
-                                <!-- Issue Status -->
-                                <Border Grid.Column="2" Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="15" Height="350" VerticalAlignment="Top">
-                                    <Grid>
-                                        <Grid.RowDefinitions>
-                                            <RowDefinition Height="Auto" />
-                                            <RowDefinition Height="*" />
-                                        </Grid.RowDefinitions>
-                                        <TextBlock x:Name="TxtIssuePieTitle" Grid.Row="0" Text="Issue Status" FontWeight="Bold" FontSize="16" Foreground="#1E293B" Margin="0,0,0,10" />
-                                        <lvc:PieChart Grid.Row="1" Series="{Binding IssuePieSeries}" InitialRotation="-90" MaxAngle="360" LegendPosition="Bottom" />
-                                    </Grid>
-                                </Border>
-
-                                <!-- Receive Status -->
-                                <Border Grid.Column="4" Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="15" Height="350" VerticalAlignment="Top">
-                                    <Grid>
-                                        <Grid.RowDefinitions>
-                                            <RowDefinition Height="Auto" />
-                                            <RowDefinition Height="*" />
-                                        </Grid.RowDefinitions>
-                                        <TextBlock x:Name="TxtReceivePieTitle" Grid.Row="0" Text="Receive Status" FontWeight="Bold" FontSize="16" Foreground="#1E293B" Margin="0,0,0,10" />
-                                        <lvc:PieChart Grid.Row="1" Series="{Binding ReceivePieSeries}" InitialRotation="-90" MaxAngle="360" LegendPosition="Bottom" />
-                                    </Grid>
-                                </Border>
                             </Grid>
 
-                            <!-- Charts row 2: Daily Trend & Gauge Types -->
+                            <!-- Charts row 3: Daily Trend & Gauge Types -->
                             <Grid Height="350">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="2*" />
@@ -1022,7 +1023,7 @@
                                             <RowDefinition Height="*" />
                                         </Grid.RowDefinitions>
                                         <TextBlock Grid.Row="0" Text="Daily Cycle Status (30 Days)" FontWeight="Bold" FontSize="16" Foreground="#1E293B" Margin="0,0,0,10" />
-                                        <lvc:CartesianChart Grid.Row="1" Series="{Binding TrendSeries}" XAxes="{Binding TrendXAxes}" YAxes="{Binding TrendYAxes}" LegendPosition="Bottom" />
+                                        <lvc:CartesianChart Grid.Row="1" x:Name="TrendChart" Series="{Binding TrendSeries}" XAxes="{Binding TrendXAxes}" YAxes="{Binding TrendYAxes}" LegendPosition="Bottom" DataPointerDown="TrendChart_DataPointerDown" />
                                     </Grid>
                                 </Border>
 
@@ -1053,7 +1054,7 @@
                                         <Grid Margin="0,0,0,15">
                                             <StackPanel>
                                                 <TextBlock Text="Department interchange details" FontWeight="Bold" FontSize="18" Foreground="#1E293B" />
-                                                <TextBlock Text="Green issue and Yellow receive shown independently" FontSize="12" Foreground="#64748B" Margin="0,2,0,0" />
+                                                <TextBlock x:Name="TxtDeptTableSubtitle" Text="Green issue and Yellow receive shown independently" FontSize="12" Foreground="#64748B" Margin="0,2,0,0" />
                                             </StackPanel>
                                             <Border HorizontalAlignment="Right" VerticalAlignment="Top" Background="#EFF6FF" CornerRadius="12" Padding="12,4">
                                                 <TextBlock Text="{Binding DepartmentDetails.Count, StringFormat='{}{0} departments'}" FontSize="12" Foreground="#3B82F6" FontWeight="SemiBold" />
@@ -1067,8 +1068,8 @@
                                                 <ColumnDefinition Width="5*" />
                                                 <ColumnDefinition Width="4*" />
                                             </Grid.ColumnDefinitions>
-                                            <TextBlock Grid.Column="1" Text="GREEN ISSUE" FontSize="11" FontWeight="SemiBold" Foreground="#64748B" HorizontalAlignment="Center" Margin="0,0,0,10" />
-                                            <TextBlock Grid.Column="2" Text="YELLOW RECEIVE" FontSize="11" FontWeight="SemiBold" Foreground="#64748B" HorizontalAlignment="Center" Margin="0,0,0,10" />
+                                            <TextBlock x:Name="TxtIssueColumnHeader" Grid.Column="1" Text="GREEN ISSUE" FontSize="11" FontWeight="SemiBold" Foreground="#64748B" HorizontalAlignment="Center" Margin="0,0,0,10" />
+                                            <TextBlock x:Name="TxtReceiveColumnHeader" Grid.Column="2" Text="YELLOW RECEIVE" FontSize="11" FontWeight="SemiBold" Foreground="#64748B" HorizontalAlignment="Center" Margin="0,0,0,10" />
                                         </Grid>
                                         
                                         <!-- Sub Headers -->

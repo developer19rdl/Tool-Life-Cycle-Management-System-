@@ -25,6 +25,7 @@ Public Class InventoryManagementPage
     Private _notCalibratedCount As Integer = 0
     Private _exclusionAddItems As New Collections.ObjectModel.ObservableCollection(Of ExclusionItem)()
     Private _exclusionRevokeItems As New Collections.ObjectModel.ObservableCollection(Of ExclusionItem)()
+    Private _spareItems As New Collections.ObjectModel.ObservableCollection(Of SearchItem)()
 
     Public Class ExclusionItem
         Implements System.ComponentModel.INotifyPropertyChanged
@@ -258,15 +259,6 @@ Public Class InventoryManagementPage
         InitializeComponent()
 
         ' Add any initialization after the InitializeComponent() call.
-        _isLoading = True
-        LoadCycles()
-        PopulateYearFilter()
-        PopulateColorFilter()
-        PopulateStatusFilter()
-        PopulateInterchangeStatusFilter()
-        LoadDepartments()
-        _isLoading = False
-
         BulkScanDataGrid.ItemsSource = _bulkScanItems
         ControlWiseDataGrid.ItemsSource = _controlWiseItems
         DeptWiseDataGrid.ItemsSource = _deptWiseItems
@@ -274,10 +266,83 @@ Public Class InventoryManagementPage
         ExclusionAddDataGrid.ItemsSource = _exclusionAddItems
         ExclusionRevokeDataGrid.ItemsSource = _exclusionRevokeItems
         CalibAuditDataGrid.ItemsSource = _calibAuditItems
-
-        LoadAuditData()
+        SpareDataGrid.ItemsSource = _spareItems
 
         AddHandler _controlWiseItems.CollectionChanged, AddressOf OnControlItemsChanged
+    End Sub
+
+    Private Async Sub Page_Loaded(sender As Object, e As RoutedEventArgs) Handles Me.Loaded
+        _isLoading = True
+        Try
+            Dim activeCycle = GetCurrentCycleName()
+
+            Dim dtCycles As DataTable = Nothing
+            Dim dtYears As DataTable = Nothing
+            Dim dtColors As DataTable = Nothing
+            Dim dtCalibStatus As DataTable = Nothing
+            Dim dtStatus As DataTable = Nothing
+            Dim dtDepts As DataTable = Nothing
+
+            ' Fetch data asynchronously without blocking UI thread, using a local MySQL instance to prevent cross-thread issues
+            Await Task.Run(Sub()
+                               Dim localSql As New MySQLClass()
+                               dtCycles = localSql.ReadDatatable("SELECT DISTINCT CycleName FROM regular_calibration WHERE CycleName IS NOT NULL AND CycleName != '' ORDER BY id DESC")
+                               dtYears = localSql.ReadDatatable("SELECT DISTINCT YEAR(ActionDate) as YearVal FROM interchangeability WHERE ActionDate IS NOT NULL ORDER BY YearVal DESC")
+                               dtColors = localSql.ReadDatatable("SELECT DISTINCT Color FROM interchangeability WHERE Color IS NOT NULL AND Color != '' ORDER BY Color")
+                               dtCalibStatus = localSql.ReadDatatable("SELECT DISTINCT calibration_status FROM regular_calibration WHERE calibration_status IS NOT NULL AND calibration_status != '' ORDER BY calibration_status")
+                               dtStatus = localSql.ReadDatatable("SELECT DISTINCT Status FROM interchangeability WHERE Status IS NOT NULL AND Status != '' ORDER BY Status")
+                               dtDepts = localSql.ReadDatatable("SELECT DepartmentName FROM departmentmaster ORDER BY DepartmentName")
+                           End Sub)
+
+            ' Populate UI Controls
+            ComboCycle.Items.Clear()
+            ComboCycle.Items.Add("All")
+            For Each row As DataRow In dtCycles.Rows
+                ComboCycle.Items.Add(row("CycleName").ToString())
+            Next
+            ComboCycle.SelectedIndex = 0
+
+            ComboYear.Items.Clear()
+            ComboYear.Items.Add("All")
+            For Each row As DataRow In dtYears.Rows
+                ComboYear.Items.Add(row("YearVal").ToString())
+            Next
+            ComboYear.SelectedIndex = 0
+
+            ComboColor.Items.Clear()
+            ComboColor.Items.Add("All")
+            For Each row As DataRow In dtColors.Rows
+                ComboColor.Items.Add(row("Color").ToString())
+            Next
+            ComboColor.SelectedIndex = 0
+
+            ComboCalibrationStatus.Items.Clear()
+            ComboCalibrationStatus.Items.Add("All")
+            For Each row As DataRow In dtCalibStatus.Rows
+                ComboCalibrationStatus.Items.Add(row("calibration_status").ToString())
+            Next
+            ComboCalibrationStatus.SelectedIndex = 0
+
+            ComboStatus.Items.Clear()
+            ComboStatus.Items.Add("All")
+            For Each row As DataRow In dtStatus.Rows
+                ComboStatus.Items.Add(row("Status").ToString())
+            Next
+            ComboStatus.SelectedIndex = 0
+
+            Dim deptList As New List(Of String)()
+            deptList.Add("All")
+            For Each row As DataRow In dtDepts.Rows
+                deptList.Add(row("DepartmentName").ToString())
+            Next
+            DeptFiltersItemsControl.ItemsSource = deptList
+
+        Catch ex As Exception
+            Console.WriteLine("Error during page load: " & ex.Message)
+        Finally
+            _isLoading = False
+            LoadAuditData()
+        End Try
     End Sub
 
     Private Sub OnControlItemsChanged(sender As Object, e As Collections.Specialized.NotifyCollectionChangedEventArgs)
@@ -414,7 +479,7 @@ Public Class InventoryManagementPage
         LoadAuditData()
     End Sub
 
-    Private Sub LoadAuditData()
+    Private Async Sub LoadAuditData()
         If ComboCycle.SelectedItem Is Nothing Then Return
         Dim selectedCycle = ComboCycle.SelectedItem.ToString()
         Dim selectedYear = If(ComboYear.SelectedItem IsNot Nothing, ComboYear.SelectedItem.ToString(), "All")
@@ -424,6 +489,8 @@ Public Class InventoryManagementPage
 
         Try
             Dim searchText = TxtSearch.Text.Trim()
+            Dim dpFromSelectedDate = DpFrom.SelectedDate
+            Dim dpToSelectedDate = DpTo.SelectedDate
 
             ' Build the query joining interchangeability and regular_calibration
             ' Only show instruments that are currently 'Received'
@@ -454,12 +521,12 @@ Public Class InventoryManagementPage
                 query &= $" AND i.Status = '{selectedStatus.Replace("'", "''")}'"
             End If
 
-            If DpFrom.SelectedDate IsNot Nothing Then
-                query &= $" AND i.ActionDate >= '{DpFrom.SelectedDate.Value.ToString("yyyy-MM-dd")}'"
+            If dpFromSelectedDate IsNot Nothing Then
+                query &= $" AND i.ActionDate >= '{dpFromSelectedDate.Value.ToString("yyyy-MM-dd")}'"
             End If
 
-            If DpTo.SelectedDate IsNot Nothing Then
-                query &= $" AND i.ActionDate <= '{DpTo.SelectedDate.Value.ToString("yyyy-MM-dd")}'"
+            If dpToSelectedDate IsNot Nothing Then
+                query &= $" AND i.ActionDate <= '{dpToSelectedDate.Value.ToString("yyyy-MM-dd")}'"
             End If
 
             If _selectedDept <> "All" Then
@@ -472,7 +539,10 @@ Public Class InventoryManagementPage
 
             query &= " ORDER BY instrument_name ASC"
 
-            Dim dt = _mySql.ReadDatatable(query)
+            Dim dt = Await Task.Run(Function()
+                                        Dim localSql As New MySQLClass()
+                                        Return localSql.ReadDatatable(query)
+                                    End Function)
             AuditDataGrid.ItemsSource = dt.DefaultView
         Catch ex As Exception
             MessageBox.Show("Error loading audit data: " & ex.Message, "Error", MessageBoxButton.OK, MessageBoxImage.Error)
@@ -486,11 +556,13 @@ Public Class InventoryManagementPage
         BtnAudit.Tag = If(clickedButton Is BtnAudit, "Selected", "")
         BtnBulk.Tag = If(clickedButton Is BtnBulk, "Selected", "")
         BtnExclusion.Tag = If(clickedButton Is BtnExclusion, "Selected", "")
+        BtnSpare.Tag = If(clickedButton Is BtnSpare, "Selected", "")
 
         ' Switch Views
         AuditView.Visibility = If(clickedButton Is BtnAudit, Visibility.Visible, Visibility.Collapsed)
         BulkView.Visibility = If(clickedButton Is BtnBulk, Visibility.Visible, Visibility.Collapsed)
         ExclusionView.Visibility = If(clickedButton Is BtnExclusion, Visibility.Visible, Visibility.Collapsed)
+        SpareView.Visibility = If(clickedButton Is BtnSpare, Visibility.Visible, Visibility.Collapsed)
 
         ' If switching to Bulk Search or Exclusion List, ensure default sub-tabs are displayed
         If clickedButton Is BtnBulk Then
@@ -509,9 +581,51 @@ Public Class InventoryManagementPage
                 SubExclusionAddView.Visibility = Visibility.Visible
                 BtnSubExclusionAdd.Tag = "Selected"
             End If
+        ElseIf clickedButton Is BtnSpare Then
+            LoadSpareData()
         End If
 
         StopAllScanning()
+    End Sub
+
+    Private Sub LoadSpareData()
+        _spareItems.Clear()
+        Dim dt = _mySql.GetSpareItems()
+        For Each row As DataRow In dt.Rows
+            Dim ctrlNo = row("ControlNo").ToString()
+            Dim rfid = row("RFIDTag").ToString()
+            Dim instrName = row("InstrumentName").ToString()
+            Dim itemType = row("ItemType").ToString()
+            Dim dept = row("Department").ToString()
+            Dim color = row("Color").ToString()
+            Dim cycle = row("CycleName").ToString()
+            Dim status = row("Status").ToString()
+            Dim aDate = If(row("ActionDate") Is DBNull.Value, "", Convert.ToDateTime(row("ActionDate")).ToString("dd/MM/yy"))
+            Dim aTime = row("ActionTime").ToString()
+            Dim isCalib = row("is_calibrated").ToString()
+            Dim calibDate = If(row("calibrated_date") Is DBNull.Value, "", Convert.ToDateTime(row("calibrated_date")).ToString("dd/MM/yyyy"))
+            Dim calibStatus = row("calibration_status").ToString()
+
+            _spareItems.Add(New SearchItem With {
+                .RfidTag = FormatRfidWithSpacesIfNeeded(rfid),
+                .ControlNo = ctrlNo,
+                .InstrumentName = instrName,
+                .CycleName = cycle,
+                .Department = dept,
+                .Color = color,
+                .Status = status,
+                .ActionDate = aDate,
+                .ActionTime = aTime,
+                .IsCalibrated = isCalib,
+                .CalibratedDate = calibDate,
+                .CalibrationStatus = calibStatus,
+                .Found = "No" ' Mark as not scanned yet
+            })
+        Next
+        
+        If BtnRemoveSpare IsNot Nothing Then
+            BtnRemoveSpare.IsEnabled = False
+        End If
     End Sub
 
     Private Sub SubTabButton_Click(sender As Object, e As RoutedEventArgs)
@@ -570,6 +684,8 @@ Public Class InventoryManagementPage
             isGunScan = RbExclusionGun.IsChecked.GetValueOrDefault()
         ElseIf scanButton Is BtnCalibAuditScan Then
             isGunScan = RbCalibAuditGun.IsChecked.GetValueOrDefault()
+        ElseIf scanButton Is BtnSpareScan Then
+            isGunScan = RbSpareGun.IsChecked.GetValueOrDefault()
         End If
 
         If _isBulkScanning Then
@@ -592,18 +708,22 @@ Public Class InventoryManagementPage
 
         _bulkScanItems.Clear()
         _calibAuditItems.Clear()
+        
         _calibratedCount = 0
         _notCalibratedCount = 0
         TxtCalibratedCount.Text = "0"
         TxtNotCalibratedCount.Text = "0"
 
-        ' Note: We don't clear _controlWiseItems or _deptWiseItems because they are pre-added/loaded.
+        ' Note: We don't clear _controlWiseItems, _deptWiseItems, or _spareItems because they are pre-added/loaded.
         ' However, we should reset their "Found" status when starting a fresh scan.
         If True Then ' Apply to both for safety
             For Each item In _controlWiseItems
                 item.Found = "No"
             Next
             For Each item In _deptWiseItems
+                item.Found = "No"
+            Next
+            For Each item In _spareItems
                 item.Found = "No"
             Next
         End If
@@ -646,7 +766,7 @@ Public Class InventoryManagementPage
         _isBulkScanning = False
 
         ' Reset UI for all possible scan buttons
-        Dim scanBtns = {BtnBulkScan, BtnControlScan, BtnDeptScan, BtnDatabaseScan, BtnExclusionScan, BtnCalibAuditScan}
+        Dim scanBtns = {BtnBulkScan, BtnControlScan, BtnDeptScan, BtnDatabaseScan, BtnExclusionScan, BtnCalibAuditScan, BtnSpareScan}
         For Each btn In scanBtns
             If btn IsNot Nothing Then
                 btn.Content = "Scan"
@@ -826,6 +946,31 @@ Public Class InventoryManagementPage
                                       Return
                                   End If
 
+                                  ' Handle Spare View tab
+                                  If SpareView.Visibility = Visibility.Visible Then
+                                      Dim existingItem = _spareItems.FirstOrDefault(Function(x) x.ControlNo.Trim().Equals(ctrlNo, StringComparison.OrdinalIgnoreCase))
+                                      If existingItem IsNot Nothing Then
+                                          existingItem.Found = "Yes"
+                                      Else
+                                          _spareItems.Add(New SearchItem With {
+                                .RfidTag = formattedRfid,
+                                .ControlNo = ctrlNo,
+                                .InstrumentName = instrName,
+                                .CycleName = cycle,
+                                .Department = dept,
+                                .Color = color,
+                                .Status = status,
+                                .ActionDate = aDate,
+                                .ActionTime = aTime,
+                                .IsCalibrated = isCalib,
+                                .CalibratedDate = calibDate,
+                                .CalibrationStatus = calibStatus,
+                                .Found = "Yes"
+                            })
+                                      End If
+                                      Return
+                                  End If
+
                                   ' Duplicate check for Bulk Scan
                                   For Each item In _bulkScanItems
                                       If item.ControlNo.Trim().Equals(ctrlNo, StringComparison.OrdinalIgnoreCase) Then Return
@@ -872,6 +1017,35 @@ Public Class InventoryManagementPage
                 .IsSelected = False
             })
         Next
+    End Sub
+
+    Private Sub BtnClearSpare_Click(sender As Object, e As RoutedEventArgs)
+        Dim res = MessageBox.Show("Are you sure you want to clear all items from Spare? This will remove them from the database.", "Confirm Clear", MessageBoxButton.YesNo, MessageBoxImage.Warning)
+        If res = MessageBoxResult.Yes Then
+            _mySql.ExecuteNonQuery("DELETE FROM spare_instruments")
+            LoadSpareData()
+        End If
+    End Sub
+
+    Private Sub BtnRemoveSpare_Click(sender As Object, e As RoutedEventArgs)
+        Dim selectedItems = _spareItems.Where(Function(x) x.IsSelected).ToList()
+        If selectedItems.Count = 0 Then
+            MessageBox.Show("Please select at least one item to remove.", "Selection Required", MessageBoxButton.OK, MessageBoxImage.Warning)
+            Return
+        End If
+
+        Dim res = MessageBox.Show($"Are you sure you want to remove {selectedItems.Count} item(s) from Spare?", "Confirm Remove", MessageBoxButton.YesNo, MessageBoxImage.Question)
+        If res = MessageBoxResult.Yes Then
+            Dim ctrlList = String.Join("','", selectedItems.Select(Function(x) x.ControlNo.Replace("'", "''")))
+            _mySql.ExecuteNonQuery($"DELETE FROM spare_instruments WHERE ControlNo IN ('{ctrlList}')")
+            LoadSpareData()
+        End If
+    End Sub
+
+    Private Sub SpareCheckBox_Click(sender As Object, e As RoutedEventArgs)
+        If BtnRemoveSpare IsNot Nothing AndAlso _spareItems IsNot Nothing Then
+            BtnRemoveSpare.IsEnabled = _spareItems.Any(Function(x) x.IsSelected)
+        End If
     End Sub
 
     Private Sub BtnClearCalibAudit_Click(sender As Object, e As RoutedEventArgs)

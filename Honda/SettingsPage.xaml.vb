@@ -1137,9 +1137,9 @@ Public Class SettingsPage
 
     ' ========== BACKUP & RESTORE SECTION ==========
 
-    ''' <summary>Appends a line to the backup log TextBox (thread-safe via Dispatcher).</summary>
+    ''' <summary>Appends a line to the backup log TextBox (thread-safe, non-blocking via BeginInvoke).</summary>
     Private Sub BackupManager_ProgressChanged(message As String)
-        Dispatcher.Invoke(Sub()
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, Sub()
             TxtBackupLog.Text &= If(TxtBackupLog.Text = "Ready. Press Create Backup or Restore Backup to begin.",
                                     message,
                                     Environment.NewLine & message)
@@ -1147,6 +1147,37 @@ Public Class SettingsPage
             TxtLastBackup.Text = If(String.IsNullOrWhiteSpace(ProjectSettings.Current.LastBackupTimestamp),
                                     "No backup created yet",
                                     ProjectSettings.Current.LastBackupTimestamp)
+        End Sub)
+    End Sub
+
+    ''' <summary>Updates progress bar, percentage display, and estimated time remaining (ETA) asynchronously without blocking.</summary>
+    Private Sub BackupManager_DetailedProgressChanged(sender As Object, e As BackupProgressEventArgs)
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, Sub()
+            If e.Percentage >= 0 Then
+                PnlBackupProgressBadge.Visibility = Visibility.Visible
+                PnlBackupProgressBarContainer.Visibility = Visibility.Visible
+
+                Dim pctInt = CInt(Math.Min(100, Math.Max(0, e.Percentage)))
+                BackupProgressBar.Value = pctInt
+                TxtBackupPercentBadge.Text = $"{pctInt}%"
+                TxtBackupPercentText.Text = $"{pctInt}%"
+                TxtBackupProgressStatus.Text = e.Message
+
+                If e.EstimatedTimeRemaining.HasValue AndAlso pctInt < 100 Then
+                    Dim eta = e.EstimatedTimeRemaining.Value
+                    Dim etaStr = If(eta.TotalHours >= 1,
+                                    $"{CInt(Math.Floor(eta.TotalHours)):D2}:{eta.Minutes:D2}:{eta.Seconds:D2}",
+                                    $"{eta.Minutes:D2}:{eta.Seconds:D2}")
+                    TxtBackupETABadge.Text = $"ETA: {etaStr}"
+                    TxtBackupETAText.Text = $" • ETA: {etaStr} remaining"
+                ElseIf pctInt >= 100 Then
+                    TxtBackupETABadge.Text = "Completed"
+                    TxtBackupETAText.Text = " • Completed"
+                Else
+                    TxtBackupETABadge.Text = "ETA: Calculating..."
+                    TxtBackupETAText.Text = " • ETA: Calculating..."
+                End If
+            End If
         End Sub)
     End Sub
 
@@ -1163,12 +1194,21 @@ Public Class SettingsPage
         BtnCreateBackup.IsEnabled = False
         BtnRestoreBackup.IsEnabled = False
         TxtBackupLog.Text = ""
+        PnlBackupProgressBadge.Visibility = Visibility.Visible
+        PnlBackupProgressBarContainer.Visibility = Visibility.Visible
+        BackupProgressBar.Value = 0
+        TxtBackupPercentBadge.Text = "0%"
+        TxtBackupPercentText.Text = "0%"
+        TxtBackupETABadge.Text = "ETA: --:--"
+        TxtBackupETAText.Text = " • ETA: --:--"
 
         AddHandler BackupManager.ProgressChanged, AddressOf BackupManager_ProgressChanged
+        AddHandler BackupManager.DetailedProgressChanged, AddressOf BackupManager_DetailedProgressChanged
         Try
             Await BackupManager.CreateBackupAsync(dlg.FileName)
         Finally
             RemoveHandler BackupManager.ProgressChanged, AddressOf BackupManager_ProgressChanged
+            RemoveHandler BackupManager.DetailedProgressChanged, AddressOf BackupManager_DetailedProgressChanged
             BtnCreateBackup.IsEnabled = True
             BtnRestoreBackup.IsEnabled = True
         End Try
@@ -1196,12 +1236,21 @@ Public Class SettingsPage
         BtnCreateBackup.IsEnabled = False
         BtnRestoreBackup.IsEnabled = False
         TxtBackupLog.Text = ""
+        PnlBackupProgressBadge.Visibility = Visibility.Visible
+        PnlBackupProgressBarContainer.Visibility = Visibility.Visible
+        BackupProgressBar.Value = 0
+        TxtBackupPercentBadge.Text = "0%"
+        TxtBackupPercentText.Text = "0%"
+        TxtBackupETABadge.Text = "ETA: --:--"
+        TxtBackupETAText.Text = " • ETA: --:--"
 
         AddHandler BackupManager.ProgressChanged, AddressOf BackupManager_ProgressChanged
+        AddHandler BackupManager.DetailedProgressChanged, AddressOf BackupManager_DetailedProgressChanged
         Try
             Await BackupManager.RestoreBackupAsync(dlg.FileName)
         Finally
             RemoveHandler BackupManager.ProgressChanged, AddressOf BackupManager_ProgressChanged
+            RemoveHandler BackupManager.DetailedProgressChanged, AddressOf BackupManager_DetailedProgressChanged
             BtnCreateBackup.IsEnabled = True
             BtnRestoreBackup.IsEnabled = True
         End Try

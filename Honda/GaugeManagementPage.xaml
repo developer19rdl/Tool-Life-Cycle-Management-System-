@@ -248,7 +248,7 @@
                     </StackPanel>
 
                     <StackPanel Orientation="Horizontal" Grid.Column="1">
-                        <TextBox Width="200" x:Name="TxtSearch" Tag="Search gauges..." />
+                        <TextBox Width="200" x:Name="TxtSearch" Tag="Search gauges..." KeyDown="TxtSearch_KeyDown" />
                         <Button Style="{StaticResource ActionButtonStyle}" Width="40" Margin="4,0,0,0" x:Name="BtnSearch">
                             <Viewbox Width="18" Height="18">
                                 <Grid Width="16" Height="16">
@@ -352,6 +352,7 @@
                 <DataGrid.ContextMenu>
                     <ContextMenu>
                         <MenuItem Header="Writeoff" x:Name="MenuWriteOff" Click="MenuWriteOff_Click" />
+                        <MenuItem Header="Send to Spare" x:Name="MenuSendToSpare" Click="MenuSendToSpare_Click" />
                         <MenuItem Header="View History" x:Name="MenuMenuView" Click="MenuMenuView_Click" />
                     </ContextMenu>
                 </DataGrid.ContextMenu>

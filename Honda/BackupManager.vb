@@ -16,26 +16,60 @@ Public Class BackupManifest
 End Class
 
 ''' <summary>
-''' Zero-dependency backup/restore engine.
-''' All DB work uses MySql.Data (already referenced).
-''' All compression uses System.IO.Compression (built into .NET 8).
+''' Event arguments for detailed backup/restore progress reporting,
+''' including percentage and estimated time remaining (ETA).
+''' </summary>
+Public Class BackupProgressEventArgs
+    Inherits EventArgs
+    Public Property Percentage As Double
+    Public Property Message As String
+    Public Property EstimatedTimeRemaining As TimeSpan?
+End Class
+
+''' <summary>
+''' Zero-dependency backup/restore engine with live percentage and ETA tracking.
+''' Optimized for high performance and smooth non-blocking UI updates.
 ''' </summary>
 Public Class BackupManager
 
     Public Shared Event ProgressChanged(message As String)
-    Private Shared Sub Report(message As String)
-        RaiseEvent ProgressChanged(message)
+    Public Shared Event DetailedProgressChanged(sender As Object, e As BackupProgressEventArgs)
+
+    Private Shared _startTime As DateTime
+
+    Private Shared Sub Report(message As String, Optional percentage As Double = -1, Optional logToConsole As Boolean = True)
+        Dim eta As TimeSpan? = Nothing
+        If percentage >= 0 Then
+            Dim elapsed = DateTime.Now - _startTime
+            If percentage > 0 AndAlso percentage < 100 Then
+                Dim totalEstimatedTicks = CType(elapsed.Ticks / (percentage / 100.0), Long)
+                Dim remainingTicks = totalEstimatedTicks - elapsed.Ticks
+                eta = If(remainingTicks > 0, TimeSpan.FromTicks(remainingTicks), TimeSpan.Zero)
+            ElseIf percentage >= 100 Then
+                eta = TimeSpan.Zero
+            End If
+        End If
+
+        If logToConsole Then
+            RaiseEvent ProgressChanged(message)
+        End If
+        RaiseEvent DetailedProgressChanged(Nothing, New BackupProgressEventArgs With {
+            .Percentage = percentage,
+            .Message = message,
+            .EstimatedTimeRemaining = eta
+        })
     End Sub
 
     ' ── BACKUP ───────────────────────────────────────────────────────────────
 
     Public Shared Async Function CreateBackupAsync(outputPath As String) As Task(Of Boolean)
+        _startTime = DateTime.Now
         Dim tempDir = Path.Combine(Path.GetTempPath(), "TLCMS_Backup_" & DateTime.Now.ToString("yyyyMMddHHmmss"))
         Try
             Directory.CreateDirectory(tempDir)
-            Report("📁 Preparing temporary workspace...")
+            Report("📁 Preparing temporary workspace...", 5)
 
-            Report("🗄️  Exporting database tables...")
+            Report("🗄️  Exporting database tables...", 10)
             Dim tableCount As Integer = 0
             Dim sql As String = ""
             Dim dumpOk As Boolean = False
@@ -44,27 +78,27 @@ Public Class BackupManager
                                    sql = DumpDatabaseToSql(tableCount)
                                    dumpOk = Not String.IsNullOrEmpty(sql)
                                Catch ex As Exception
-                                   Report("❌ DB export error: " & ex.Message)
+                                   Report("❌ DB export error: " & ex.Message, 10)
                                End Try
                            End Sub)
 
             If Not dumpOk Then
-                Report("❌ Database export failed. Backup aborted.")
+                Report("❌ Database export failed. Backup aborted.", 100)
                 Return False
             End If
             File.WriteAllText(Path.Combine(tempDir, "database_dump.sql"), sql, Encoding.UTF8)
-            Report($"✅ {tableCount} tables exported.")
+            Report($"✅ {tableCount} tables exported.", 65)
 
             Dim fileCount As Integer = 0
             Dim storageRoot = ProjectSettings.GetFileStorageRoot()
             If Directory.Exists(storageRoot) Then
-                Report("📄 Copying uploaded files...")
+                Report("📄 Copying uploaded files...", 67)
                 Dim filesDestDir = Path.Combine(tempDir, "files")
                 Directory.CreateDirectory(filesDestDir)
-                Await Task.Run(Sub() fileCount = CopyDirRecursive(storageRoot, filesDestDir))
-                Report($"✅ {fileCount} file(s) copied.")
+                Await Task.Run(Sub() fileCount = CopyDirRecursiveWithProgress(storageRoot, filesDestDir, 67, 85))
+                Report($"✅ {fileCount} file(s) copied.", 85)
             Else
-                Report("ℹ️  No file storage folder found — skipping files.")
+                Report("ℹ️  No file storage folder found — skipping files.", 85)
             End If
 
             Dim manifest As New BackupManifest With {
@@ -76,7 +110,7 @@ Public Class BackupManager
             File.WriteAllText(Path.Combine(tempDir, "backup_manifest.json"),
                 JsonSerializer.Serialize(manifest, New JsonSerializerOptions With {.WriteIndented = True}))
 
-            Report("🗜️  Compressing archive...")
+            Report("🗜️  Compressing archive...", 88)
             If File.Exists(outputPath) Then File.Delete(outputPath)
             Await Task.Run(Sub() ZipFile.CreateFromDirectory(tempDir, outputPath))
 
@@ -84,12 +118,12 @@ Public Class BackupManager
             ProjectSettings.Save()
 
             Dim sizeMB = (New FileInfo(outputPath).Length / 1048576.0).ToString("F2")
-            Report($"🎉 Backup complete!  Size: {sizeMB} MB")
-            Report($"📍 File: {outputPath}")
+            Report($"🎉 Backup complete!  Size: {sizeMB} MB", 100)
+            Report($"📍 File: {outputPath}", 100)
             Return True
 
         Catch ex As Exception
-            Report($"❌ Backup error: {ex.Message}")
+            Report($"❌ Backup error: {ex.Message}", 100)
             Return False
         Finally
             Try
@@ -120,7 +154,11 @@ Public Class BackupManager
             Dim tables = mysql.GetAllTableNames()
             tableCount = tables.Count
 
-            For Each tblName In tables
+            For i As Integer = 0 To tables.Count - 1
+                Dim tblName = tables(i)
+                Dim pct = 10.0 + ((i + 1) / CDbl(tables.Count)) * 55.0
+                Report($"🗄️ Exporting database table ({i + 1}/{tables.Count}): {tblName}", pct, logToConsole:=False)
+
                 sb.AppendLine($"-- ── Table: `{tblName}` ──")
                 sb.AppendLine($"DROP TABLE IF EXISTS `{tblName}`;")
 
@@ -177,71 +215,97 @@ Public Class BackupManager
         Return $"'{s}'"
     End Function
 
-    Private Shared Function CopyDirRecursive(src As String, dest As String) As Integer
+    Private Shared Function CopyDirRecursiveWithProgress(src As String, dest As String, startPct As Double, endPct As Double) As Integer
+        Dim allFiles As String() = Array.Empty(Of String)()
+        Try
+            allFiles = Directory.GetFiles(src, "*.*", SearchOption.AllDirectories)
+        Catch
+        End Try
+
+        Dim totalFiles = Math.Max(1, allFiles.Length)
         Dim count As Integer = 0
+        Dim lastReportTime As DateTime = DateTime.MinValue
+
+        Return CopySubDir(src, dest, count, totalFiles, startPct, endPct, lastReportTime)
+    End Function
+
+    Private Shared Function CopySubDir(src As String, dest As String, ByRef count As Integer, totalFiles As Integer, startPct As Double, endPct As Double, ByRef lastReportTime As DateTime) As Integer
+        Dim subCount As Integer = 0
         For Each f In Directory.GetFiles(src)
             File.Copy(f, Path.Combine(dest, Path.GetFileName(f)), True)
             count += 1
+            subCount += 1
+            Dim now = DateTime.Now
+            If (now - lastReportTime).TotalMilliseconds >= 100 OrElse count >= totalFiles Then
+                lastReportTime = now
+                Dim pct = startPct + (count / CDbl(totalFiles)) * (endPct - startPct)
+                Report($"📄 Copying file ({count}/{totalFiles}): {Path.GetFileName(f)}", pct, logToConsole:=False)
+            End If
         Next
         For Each d In Directory.GetDirectories(src)
             Dim destSub = Path.Combine(dest, Path.GetFileName(d))
             Directory.CreateDirectory(destSub)
-            count += CopyDirRecursive(d, destSub)
+            subCount += CopySubDir(d, destSub, count, totalFiles, startPct, endPct, lastReportTime)
         Next
-        Return count
+        Return subCount
     End Function
 
     ' ── RESTORE ──────────────────────────────────────────────────────────────
 
     Public Shared Async Function RestoreBackupAsync(backupPath As String) As Task(Of Boolean)
+        _startTime = DateTime.Now
         Dim tempDir = Path.Combine(Path.GetTempPath(), "TLCMS_Restore_" & DateTime.Now.ToString("yyyyMMddHHmmss"))
         Try
-            Report("📦 Reading backup archive...")
+            Report("📦 Reading backup archive...", 5)
             If Not File.Exists(backupPath) Then
-                Report("❌ Backup file not found.")
+                Report("❌ Backup file not found.", 100)
                 Return False
             End If
 
+            Report("📦 Extracting backup archive...", 15)
             Await Task.Run(Sub() ZipFile.ExtractToDirectory(backupPath, tempDir, True))
 
             Dim manifestPath = Path.Combine(tempDir, "backup_manifest.json")
             If Not File.Exists(manifestPath) Then
-                Report("❌ Invalid backup — manifest missing. File may be corrupted.")
+                Report("❌ Invalid backup — manifest missing. File may be corrupted.", 100)
                 Return False
             End If
 
             Dim manifest = JsonSerializer.Deserialize(Of BackupManifest)(File.ReadAllText(manifestPath))
-            Report($"📋 Backup date  : {manifest.Timestamp}")
-            Report($"🗄️  Tables       : {manifest.TableCount}")
-            Report($"📄 Files        : {manifest.FileCount}")
+            Report($"📋 Backup date  : {manifest.Timestamp}", 25)
+            Report($"🗄️  Tables       : {manifest.TableCount}", 25)
+            Report($"📄 Files        : {manifest.FileCount}", 25)
             Report("")
 
             Dim sqlPath = Path.Combine(tempDir, "database_dump.sql")
             If File.Exists(sqlPath) Then
-                Report("🗄️  Restoring database...")
+                Report("🗄️  Restoring database...", 30)
                 Dim sql = File.ReadAllText(sqlPath, Encoding.UTF8)
                 Dim dbOk As Boolean = False
                 Await Task.Run(Sub()
                                    Try
                                        Dim mysql As New MySQLClass()
-                                       dbOk = mysql.ExecuteSqlScript(sql)
+                                       dbOk = mysql.ExecuteSqlScript(sql, Sub(pct, msg)
+                                                                             Dim overallPct = 30.0 + (pct / 100.0) * 50.0
+                                                                             Report(msg, overallPct, logToConsole:=False)
+                                                                         End Sub)
                                    Catch ex As Exception
-                                       Report("⚠️  DB error: " & ex.Message)
+                                       Report("⚠️  DB error: " & ex.Message, 80)
                                    End Try
                                End Sub)
-                Report(If(dbOk, "✅ Database restored.", "⚠️  Database restore had errors."))
+                Report(If(dbOk, "✅ Database restored.", "⚠️  Database restore had errors."), 80)
             End If
 
             Dim filesDir = Path.Combine(tempDir, "files")
             If Directory.Exists(filesDir) Then
-                Report("📄 Restoring uploaded files...")
+                Report("📄 Restoring uploaded files...", 82)
                 Dim storageRoot = ProjectSettings.GetFileStorageRoot()
                 Directory.CreateDirectory(storageRoot)
                 Dim fileCount As Integer = 0
-                Await Task.Run(Sub() fileCount = CopyDirRecursive(filesDir, storageRoot))
-                Report($"✅ {fileCount} file(s) restored.")
+                Await Task.Run(Sub() fileCount = CopyDirRecursiveWithProgress(filesDir, storageRoot, 82, 95))
+                Report($"✅ {fileCount} file(s) restored.", 95)
             Else
-                Report("ℹ️  No files in archive — skipping.")
+                Report("ℹ️  No files in archive — skipping.", 95)
             End If
 
             ProjectSettings.Current.LastBackupTimestamp =
@@ -249,9 +313,8 @@ Public Class BackupManager
             ProjectSettings.Save()
 
             Report("")
-            Report("🎉 Restore complete!")
+            Report("🎉 Restore complete!", 100)
 
-            ' ── Notify user about file storage location ───────────────────────
             If String.IsNullOrWhiteSpace(ProjectSettings.Current.FileStorageBasePath) Then
                 Dim documents = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)
                 Dim defaultPath = Path.Combine(documents, "Tool Life Cycle Management System Files")
@@ -264,11 +327,11 @@ Public Class BackupManager
                 Report($"📁 Files restored to: {ProjectSettings.GetFileStorageRoot()}")
             End If
 
-            Report("🔄 Please restart the application.")
+            Report("🔄 Please restart the application.", 100)
             Return True
 
         Catch ex As Exception
-            Report($"❌ Restore error: {ex.Message}")
+            Report($"❌ Restore error: {ex.Message}", 100)
             Return False
         Finally
             Try

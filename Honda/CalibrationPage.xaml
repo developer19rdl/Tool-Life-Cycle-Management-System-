@@ -3,6 +3,7 @@
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
       xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" 
       xmlns:d="http://schemas.microsoft.com/expression/blend/2008" 
+      xmlns:local="clr-namespace:Honda"
       mc:Ignorable="d" 
       d:DesignHeight="700" d:DesignWidth="1200"
       Title="Calibration"
@@ -11,6 +12,8 @@
       TextOptions.TextFormattingMode="Display">
 
     <Page.Resources>
+        <local:Base64ToImageConverter x:Key="Base64ToImageConverter" />
+        <local:Base64ToVisibilityConverter x:Key="Base64ToVisibilityConverter" />
         <Style x:Key="CalibrationCardStyle" TargetType="Border">
             <Setter Property="Background" Value="White" />
             <Setter Property="CornerRadius" Value="8" />
@@ -30,7 +33,21 @@
             <Border Style="{StaticResource CalibrationCardStyle}" 
                     Cursor="Hand"
                     PreviewMouseLeftButtonDown="Card_MouseLeftButtonDown">
-                <DockPanel LastChildFill="True">
+                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                    <Grid Height="50" Margin="0,0,0,12">
+                        <!-- Default Icon (Only visible if no image) -->
+                        <Path x:Name="DefaultIcon" 
+                              Data="M19,19H5V5H19M19,3H5A2,2 0 0,0 3,5V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19V5A2,2 0 0,0 19,3M12,17L15,13H13V7H11V13H9L12,17Z" 
+                              Fill="#3B82F6" Width="50" Height="50" Stretch="Uniform" Opacity="0.9"
+                              Visibility="{Binding TypeImage, Converter={StaticResource Base64ToVisibilityConverter}, ConverterParameter=Inverse}" />
+                        
+                        <!-- Custom Image -->
+                        <Image x:Name="CustomImage"
+                               Source="{Binding TypeImage, Converter={StaticResource Base64ToImageConverter}}"
+                               Width="50" Height="50" Stretch="Uniform"
+                               Visibility="{Binding TypeImage, Converter={StaticResource Base64ToVisibilityConverter}}" />
+                    </Grid>
+                    
                     <TextBlock Text="{Binding instrument_name}" 
                                FontWeight="Bold" 
                                FontSize="15" 
@@ -39,7 +56,7 @@
                                HorizontalAlignment="Center" 
                                VerticalAlignment="Center" 
                                TextAlignment="Center" />
-                </DockPanel>
+                </StackPanel>
             </Border>
         </DataTemplate>
         
@@ -47,7 +64,21 @@
             <Border Style="{StaticResource CalibrationCardStyle}" 
                     Cursor="Hand"
                     PreviewMouseLeftButtonDown="MasterCard_MouseLeftButtonDown">
-                <DockPanel LastChildFill="True">
+                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                    <Grid Height="50" Margin="0,0,0,12">
+                        <!-- Default Icon (Only visible if no image) -->
+                        <Path x:Name="DefaultIcon" 
+                              Data="M19,19H5V5H19M19,3H5A2,2 0 0,0 3,5V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19V5A2,2 0 0,0 19,3M12,17L15,13H13V7H11V13H9L12,17Z" 
+                              Fill="#3B82F6" Width="50" Height="50" Stretch="Uniform" Opacity="0.9"
+                              Visibility="{Binding TypeImage, Converter={StaticResource Base64ToVisibilityConverter}, ConverterParameter=Inverse}" />
+                        
+                        <!-- Custom Image -->
+                        <Image x:Name="CustomImage"
+                               Source="{Binding TypeImage, Converter={StaticResource Base64ToImageConverter}}"
+                               Width="50" Height="50" Stretch="Uniform"
+                               Visibility="{Binding TypeImage, Converter={StaticResource Base64ToVisibilityConverter}}" />
+                    </Grid>
+
                     <TextBlock Text="{Binding instrument_name}" 
                                FontWeight="Bold" 
                                FontSize="15" 
@@ -56,7 +87,7 @@
                                HorizontalAlignment="Center" 
                                VerticalAlignment="Center" 
                                TextAlignment="Center" />
-                </DockPanel>
+                </StackPanel>
             </Border>
         </DataTemplate>
         <Style TargetType="TextBlock">
@@ -393,7 +424,36 @@
                                     <Button x:Name="BtnImportRegularCalib" Content="Import Data" Style="{StaticResource ActionButtonStyle}" Margin="10,0,0,0" Height="34" Width="100" Click="BtnImportRegularCalib_Click" IsEnabled="False" />
                                 </StackPanel>
                                 
-                                <Button DockPanel.Dock="Right" HorizontalAlignment="Right" Content="View Result" Style="{StaticResource PrimaryButtonStyle}" Width="120" Height="34" x:Name="BtnViewResult" Click="BtnViewResult_Click" Visibility="Collapsed" />
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right">
+                                    <Border Background="White" CornerRadius="8" BorderBrush="#CBD5E1" BorderThickness="1" Margin="0,0,10,0" Width="220" Height="34">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBox x:Name="TxtSearchRegular" BorderThickness="0" Background="Transparent" VerticalContentAlignment="Center" Padding="12,0" FontSize="14" KeyDown="TxtSearchRegular_KeyDown" />
+                                            <TextBlock Text="Search control no..." IsHitTestVisible="False" Foreground="#94A3B8" VerticalAlignment="Center" Margin="14,0" Visibility="Collapsed">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding Text, ElementName=TxtSearchRegular}" Value="">
+                                                                <Setter Property="Visibility" Value="Visible" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                            <Button Grid.Column="1" x:Name="BtnSearchRegular" Background="Transparent" BorderThickness="0" Width="34" Cursor="Hand" Click="BtnSearchRegular_Click">
+                                                <Viewbox Width="16" Height="16">
+                                                    <Grid Width="24" Height="24">
+                                                        <Path Data="M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z" Fill="#64748B" />
+                                                    </Grid>
+                                                </Viewbox>
+                                            </Button>
+                                        </Grid>
+                                    </Border>
+                                    <Button Content="View Result" Style="{StaticResource PrimaryButtonStyle}" Width="120" Height="34" x:Name="BtnViewResult" Click="BtnViewResult_Click" Visibility="Collapsed" />
+                                </StackPanel>
                             </DockPanel>
 
                             <Border Grid.Row="1" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8">
@@ -460,15 +520,36 @@
                                     </Button>
                                     <TextBlock x:Name="TxtDetailTitle" Text="Instrument Details" FontWeight="Bold" FontSize="18" Foreground="#1E293B" VerticalAlignment="Center" />
                                 </StackPanel>
-                                <Button DockPanel.Dock="Right" 
-                                        Content="View Result" 
-                                        Style="{StaticResource PrimaryButtonStyle}" 
-                                        Width="120"
-                                        Height="34"
-                                        VerticalAlignment="Center"
-                                        HorizontalAlignment="Right"
-                                        x:Name="BtnViewGroupResult"
-                                        Click="BtnViewGroupResult_Click"/>
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right">
+                                    <Border Background="White" CornerRadius="8" BorderBrush="#CBD5E1" BorderThickness="1" Margin="0,0,10,0" Width="220" Height="34">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBox x:Name="TxtSearchDetail" BorderThickness="0" Background="Transparent" VerticalContentAlignment="Center" Padding="12,0" FontSize="14" KeyDown="TxtSearchDetail_KeyDown" />
+                                            <TextBlock Text="Search control no..." IsHitTestVisible="False" Foreground="#94A3B8" VerticalAlignment="Center" Margin="14,0" Visibility="Collapsed">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding Text, ElementName=TxtSearchDetail}" Value="">
+                                                                <Setter Property="Visibility" Value="Visible" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                            <Button Grid.Column="1" x:Name="BtnSearchDetail" Background="Transparent" BorderThickness="0" Width="34" Cursor="Hand" Click="BtnSearchDetail_Click">
+                                                <Viewbox Width="16" Height="16">
+                                                    <Grid Width="24" Height="24">
+                                                        <Path Data="M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z" Fill="#64748B" />
+                                                    </Grid>
+                                                </Viewbox>
+                                            </Button>
+                                        </Grid>
+                                    </Border>
+                                    <Button Content="View Result" Style="{StaticResource PrimaryButtonStyle}" Width="120" Height="34" VerticalAlignment="Center" x:Name="BtnViewGroupResult" Click="BtnViewGroupResult_Click"/>
+                                </StackPanel>
                             </DockPanel>
 
                             <Border Grid.Row="1" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8">
@@ -527,7 +608,36 @@
                                     <ComboBox x:Name="ComboNewEditionRequestFilter" Width="200" VerticalAlignment="Center" SelectionChanged="ComboNewEditionRequestFilter_SelectionChanged" />
                                 </StackPanel>
                                 
-                                <Button DockPanel.Dock="Right" HorizontalAlignment="Right" Content="View Result" Style="{StaticResource PrimaryButtonStyle}" Width="120" Height="34" x:Name="BtnNewEditionViewResult" Click="BtnViewResult_Click" Visibility="Collapsed" />
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right">
+                                    <Border Background="White" CornerRadius="8" BorderBrush="#CBD5E1" BorderThickness="1" Margin="0,0,10,0" Width="220" Height="34">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBox x:Name="TxtSearchNewEdition" BorderThickness="0" Background="Transparent" VerticalContentAlignment="Center" Padding="12,0" FontSize="14" KeyDown="TxtSearchNewEdition_KeyDown" />
+                                            <TextBlock Text="Search control no..." IsHitTestVisible="False" Foreground="#94A3B8" VerticalAlignment="Center" Margin="14,0" Visibility="Collapsed">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding Text, ElementName=TxtSearchNewEdition}" Value="">
+                                                                <Setter Property="Visibility" Value="Visible" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                            <Button Grid.Column="1" x:Name="BtnSearchNewEdition" Background="Transparent" BorderThickness="0" Width="34" Cursor="Hand" Click="BtnSearchNewEdition_Click">
+                                                <Viewbox Width="16" Height="16">
+                                                    <Grid Width="24" Height="24">
+                                                        <Path Data="M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z" Fill="#64748B" />
+                                                    </Grid>
+                                                </Viewbox>
+                                            </Button>
+                                        </Grid>
+                                    </Border>
+                                    <Button Content="View Result" Style="{StaticResource PrimaryButtonStyle}" Width="120" Height="34" x:Name="BtnNewEditionViewResult" Click="BtnViewResult_Click" Visibility="Collapsed" />
+                                </StackPanel>
                             </DockPanel>
 
                             <Border Grid.Row="1" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8">
@@ -592,15 +702,36 @@
                                     </Button>
                                     <TextBlock x:Name="TxtNewEditionDetailTitle" Text="Instrument Details" FontWeight="Bold" FontSize="18" Foreground="#1E293B" VerticalAlignment="Center" />
                                 </StackPanel>
-                                <Button DockPanel.Dock="Right" 
-                                        Content="View Result" 
-                                        Style="{StaticResource PrimaryButtonStyle}" 
-                                        Width="120"
-                                        Height="34"
-                                        VerticalAlignment="Center"
-                                        HorizontalAlignment="Right"
-                                        x:Name="BtnNewEditionViewGroupResult"
-                                        Click="BtnViewGroupResult_Click"/>
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right">
+                                    <Border Background="White" CornerRadius="8" BorderBrush="#CBD5E1" BorderThickness="1" Margin="0,0,10,0" Width="220" Height="34">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBox x:Name="TxtSearchNewEditionDetail" BorderThickness="0" Background="Transparent" VerticalContentAlignment="Center" Padding="12,0" FontSize="14" KeyDown="TxtSearchNewEditionDetail_KeyDown" />
+                                            <TextBlock Text="Search control no..." IsHitTestVisible="False" Foreground="#94A3B8" VerticalAlignment="Center" Margin="14,0" Visibility="Collapsed">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding Text, ElementName=TxtSearchNewEditionDetail}" Value="">
+                                                                <Setter Property="Visibility" Value="Visible" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                            <Button Grid.Column="1" x:Name="BtnSearchNewEditionDetail" Background="Transparent" BorderThickness="0" Width="34" Cursor="Hand" Click="BtnSearchNewEditionDetail_Click">
+                                                <Viewbox Width="16" Height="16">
+                                                    <Grid Width="24" Height="24">
+                                                        <Path Data="M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z" Fill="#64748B" />
+                                                    </Grid>
+                                                </Viewbox>
+                                            </Button>
+                                        </Grid>
+                                    </Border>
+                                    <Button Content="View Result" Style="{StaticResource PrimaryButtonStyle}" Width="120" Height="34" VerticalAlignment="Center" x:Name="BtnNewEditionViewGroupResult" Click="BtnViewGroupResult_Click"/>
+                                </StackPanel>
                             </DockPanel>
 
                             <Border Grid.Row="1" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8">
@@ -658,7 +789,36 @@
                                     <ComboBox x:Name="ComboReintroCycle" Width="280" SelectionChanged="ComboCycle_SelectionChanged" VerticalAlignment="Center" />
                                 </StackPanel>
                                 
-                                <Button DockPanel.Dock="Right" HorizontalAlignment="Right" Content="View Result" Style="{StaticResource PrimaryButtonStyle}" Width="120" Height="34" x:Name="BtnReintroViewResult" Click="BtnViewResult_Click" Visibility="Collapsed" />
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right">
+                                    <Border Background="White" CornerRadius="8" BorderBrush="#CBD5E1" BorderThickness="1" Margin="0,0,10,0" Width="220" Height="34">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBox x:Name="TxtSearchReintro" BorderThickness="0" Background="Transparent" VerticalContentAlignment="Center" Padding="12,0" FontSize="14" KeyDown="TxtSearchReintro_KeyDown" />
+                                            <TextBlock Text="Search control no..." IsHitTestVisible="False" Foreground="#94A3B8" VerticalAlignment="Center" Margin="14,0" Visibility="Collapsed">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding Text, ElementName=TxtSearchReintro}" Value="">
+                                                                <Setter Property="Visibility" Value="Visible" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                            <Button Grid.Column="1" x:Name="BtnSearchReintro" Background="Transparent" BorderThickness="0" Width="34" Cursor="Hand" Click="BtnSearchReintro_Click">
+                                                <Viewbox Width="16" Height="16">
+                                                    <Grid Width="24" Height="24">
+                                                        <Path Data="M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z" Fill="#64748B" />
+                                                    </Grid>
+                                                </Viewbox>
+                                            </Button>
+                                        </Grid>
+                                    </Border>
+                                    <Button Content="View Result" Style="{StaticResource PrimaryButtonStyle}" Width="120" Height="34" x:Name="BtnReintroViewResult" Click="BtnViewResult_Click" Visibility="Collapsed" />
+                                </StackPanel>
                             </DockPanel>
 
                             <Border Grid.Row="1" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8">
@@ -722,15 +882,36 @@
                                     </Button>
                                     <TextBlock x:Name="TxtReintroDetailTitle" Text="Instrument Details" FontWeight="Bold" FontSize="18" Foreground="#1E293B" VerticalAlignment="Center" />
                                 </StackPanel>
-                                <Button DockPanel.Dock="Right" 
-                                        Content="View Result" 
-                                        Style="{StaticResource PrimaryButtonStyle}" 
-                                        Width="120"
-                                        Height="34"
-                                        VerticalAlignment="Center"
-                                        HorizontalAlignment="Right"
-                                        x:Name="BtnReintroViewGroupResult"
-                                        Click="BtnViewGroupResult_Click"/>
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right">
+                                    <Border Background="White" CornerRadius="8" BorderBrush="#CBD5E1" BorderThickness="1" Margin="0,0,10,0" Width="220" Height="34">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBox x:Name="TxtSearchReintroDetail" BorderThickness="0" Background="Transparent" VerticalContentAlignment="Center" Padding="12,0" FontSize="14" KeyDown="TxtSearchReintroDetail_KeyDown" />
+                                            <TextBlock Text="Search control no..." IsHitTestVisible="False" Foreground="#94A3B8" VerticalAlignment="Center" Margin="14,0" Visibility="Collapsed">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding Text, ElementName=TxtSearchReintroDetail}" Value="">
+                                                                <Setter Property="Visibility" Value="Visible" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                            <Button Grid.Column="1" x:Name="BtnSearchReintroDetail" Background="Transparent" BorderThickness="0" Width="34" Cursor="Hand" Click="BtnSearchReintroDetail_Click">
+                                                <Viewbox Width="16" Height="16">
+                                                    <Grid Width="24" Height="24">
+                                                        <Path Data="M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z" Fill="#64748B" />
+                                                    </Grid>
+                                                </Viewbox>
+                                            </Button>
+                                        </Grid>
+                                    </Border>
+                                    <Button Content="View Result" Style="{StaticResource PrimaryButtonStyle}" Width="120" Height="34" VerticalAlignment="Center" x:Name="BtnReintroViewGroupResult" Click="BtnViewGroupResult_Click"/>
+                                </StackPanel>
                             </DockPanel>
 
                             <Border Grid.Row="1" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8">
@@ -787,7 +968,36 @@
                                     <ComboBox x:Name="ComboTempIssuanceCycle" Width="280" SelectionChanged="ComboCycle_SelectionChanged" VerticalAlignment="Center" />
                                 </StackPanel>
                                 
-                                <Button DockPanel.Dock="Right" HorizontalAlignment="Right" Content="View Result" Style="{StaticResource PrimaryButtonStyle}" Width="120" Height="34" x:Name="BtnTempIssuanceViewResult" Click="BtnViewResult_Click" Visibility="Collapsed" />
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right">
+                                    <Border Background="White" CornerRadius="8" BorderBrush="#CBD5E1" BorderThickness="1" Margin="0,0,10,0" Width="220" Height="34">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBox x:Name="TxtSearchTempIssuance" BorderThickness="0" Background="Transparent" VerticalContentAlignment="Center" Padding="12,0" FontSize="14" KeyDown="TxtSearchTempIssuance_KeyDown" />
+                                            <TextBlock Text="Search control no..." IsHitTestVisible="False" Foreground="#94A3B8" VerticalAlignment="Center" Margin="14,0" Visibility="Collapsed">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding Text, ElementName=TxtSearchTempIssuance}" Value="">
+                                                                <Setter Property="Visibility" Value="Visible" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                            <Button Grid.Column="1" x:Name="BtnSearchTempIssuance" Background="Transparent" BorderThickness="0" Width="34" Cursor="Hand" Click="BtnSearchTempIssuance_Click">
+                                                <Viewbox Width="16" Height="16">
+                                                    <Grid Width="24" Height="24">
+                                                        <Path Data="M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z" Fill="#64748B" />
+                                                    </Grid>
+                                                </Viewbox>
+                                            </Button>
+                                        </Grid>
+                                    </Border>
+                                    <Button Content="View Result" Style="{StaticResource PrimaryButtonStyle}" Width="120" Height="34" x:Name="BtnTempIssuanceViewResult" Click="BtnViewResult_Click" Visibility="Collapsed" />
+                                </StackPanel>
                             </DockPanel>
 
                             <Border Grid.Row="1" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8">
@@ -851,15 +1061,36 @@
                                     </Button>
                                     <TextBlock x:Name="TxtTempIssuanceDetailTitle" Text="Instrument Details" FontWeight="Bold" FontSize="18" Foreground="#1E293B" VerticalAlignment="Center" />
                                 </StackPanel>
-                                <Button DockPanel.Dock="Right" 
-                                        Content="View Result" 
-                                        Style="{StaticResource PrimaryButtonStyle}" 
-                                        Width="120"
-                                        Height="34"
-                                        VerticalAlignment="Center"
-                                        HorizontalAlignment="Right"
-                                        x:Name="BtnTempIssuanceViewGroupResult"
-                                        Click="BtnViewGroupResult_Click"/>
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right">
+                                    <Border Background="White" CornerRadius="8" BorderBrush="#CBD5E1" BorderThickness="1" Margin="0,0,10,0" Width="220" Height="34">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBox x:Name="TxtSearchTempIssuanceDetail" BorderThickness="0" Background="Transparent" VerticalContentAlignment="Center" Padding="12,0" FontSize="14" KeyDown="TxtSearchTempIssuanceDetail_KeyDown" />
+                                            <TextBlock Text="Search control no..." IsHitTestVisible="False" Foreground="#94A3B8" VerticalAlignment="Center" Margin="14,0" Visibility="Collapsed">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding Text, ElementName=TxtSearchTempIssuanceDetail}" Value="">
+                                                                <Setter Property="Visibility" Value="Visible" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                            <Button Grid.Column="1" x:Name="BtnSearchTempIssuanceDetail" Background="Transparent" BorderThickness="0" Width="34" Cursor="Hand" Click="BtnSearchTempIssuanceDetail_Click">
+                                                <Viewbox Width="16" Height="16">
+                                                    <Grid Width="24" Height="24">
+                                                        <Path Data="M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z" Fill="#64748B" />
+                                                    </Grid>
+                                                </Viewbox>
+                                            </Button>
+                                        </Grid>
+                                    </Border>
+                                    <Button Content="View Result" Style="{StaticResource PrimaryButtonStyle}" Width="120" Height="34" VerticalAlignment="Center" x:Name="BtnTempIssuanceViewGroupResult" Click="BtnViewGroupResult_Click"/>
+                                </StackPanel>
                             </DockPanel>
 
                             <Border Grid.Row="1" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8">

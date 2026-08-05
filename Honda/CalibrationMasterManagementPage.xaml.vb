@@ -71,6 +71,14 @@ Public Class CalibrationMasterManagementPage
         LoadData()
     End Sub
 
+    Private Sub TxtSearch_KeyDown(sender As Object, e As KeyEventArgs)
+        If e.Key = Key.Enter Then
+            _currentPage = 1
+            LoadData()
+            e.Handled = True
+        End If
+    End Sub
+
     Private Sub Description_Click(sender As Object, e As RoutedEventArgs)
         Dim btn = DirectCast(sender, Button)
         Dim rowView As DataRowView = DirectCast(btn.DataContext, DataRowView)

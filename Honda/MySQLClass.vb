@@ -30,12 +30,36 @@ Public Class MySQLClass
                 If _con.State <> ConnectionState.Open Then
                     _con.Open()
                     InitializeInterchangeTables()
+                    OptimizeDatabaseIndexes()
                 End If
             Catch ex As Exception
                 Console.WriteLine("Error connecting to database: " & ex.Message)
                 Throw
             End Try
         End SyncLock
+    End Sub
+
+    Private Sub OptimizeDatabaseIndexes()
+        Try
+            ' Add indexes for performance optimization
+            Try
+                Dim addIndexRC = "ALTER TABLE regular_calibration ADD INDEX idx_perf_ctrl_cycle (control_no, CycleName)"
+                Using cmdAddIdx As New MySqlCommand(addIndexRC, _con)
+                    cmdAddIdx.ExecuteNonQuery()
+                End Using
+            Catch ex As Exception
+            End Try
+
+            Try
+                Dim addIndexI = "ALTER TABLE interchangeability ADD INDEX idx_perf_ctrl_cycle (ControlNo, CycleName)"
+                Using cmdAddIdx As New MySqlCommand(addIndexI, _con)
+                    cmdAddIdx.ExecuteNonQuery()
+                End Using
+            Catch ex As Exception
+            End Try
+        Catch ex As Exception
+            Console.WriteLine("Error optimizing database indexes: " & ex.Message)
+        End Try
     End Sub
 
     Public Function MySQLDBConnect() As Integer
@@ -1332,6 +1356,78 @@ Public Class MySQLClass
         Return False
     End Function
 
+    Public Function AddToSpare(ByVal controlNo As String, ByVal itemType As String, ByVal itemName As String) As String
+        Try
+            If MySQLDBConnect() = 1 Then
+                ' Check interchangeability for RFID
+                Dim checkQuery As String = "SELECT RFID_tag FROM interchangeability WHERE ControlNo = @ctrl ORDER BY id DESC LIMIT 1"
+                Dim rfid As String = ""
+                Using cmdCheck As New MySqlCommand(checkQuery, _con)
+                    cmdCheck.Parameters.AddWithValue("@ctrl", controlNo)
+                    Dim res = cmdCheck.ExecuteScalar()
+                    If res IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(res.ToString()) Then
+                        rfid = res.ToString()
+                    End If
+                End Using
+
+                If String.IsNullOrEmpty(rfid) Then
+                    Return "RFID not linked"
+                End If
+
+                ' Insert into spare_instruments
+                Dim insertQuery As String = "INSERT INTO spare_instruments (ControlNo, RFIDTag, ItemType, ItemName, AddedDate) VALUES (@ctrl, @rfid, @type, @name, @date) ON DUPLICATE KEY UPDATE RFIDTag=@rfid, ItemType=@type, ItemName=@name, AddedDate=@date"
+                Using cmdInsert As New MySqlCommand(insertQuery, _con)
+                    cmdInsert.Parameters.AddWithValue("@ctrl", controlNo)
+                    cmdInsert.Parameters.AddWithValue("@rfid", rfid)
+                    cmdInsert.Parameters.AddWithValue("@type", itemType)
+                    cmdInsert.Parameters.AddWithValue("@name", itemName)
+                    cmdInsert.Parameters.AddWithValue("@date", DateTime.Now)
+                    cmdInsert.ExecuteNonQuery()
+                End Using
+                
+                Return "Success"
+            End If
+        Catch ex As Exception
+            Console.WriteLine("AddToSpare Error: " & ex.Message)
+            Return "Error: " & ex.Message
+        End Try
+        Return "Connection failed"
+    End Function
+
+    Public Function GetSpareItems() As DataTable
+        Dim dt As New DataTable()
+        Try
+            If MySQLDBConnect() = 1 Then
+                Dim query As String = "SELECT s.ControlNo, s.RFIDTag, s.ItemName as InstrumentName, s.ItemType, s.AddedDate, " &
+                                      "i.CycleName, i.Department, i.Color, i.Status, i.ActionDate, i.ActionTime, " &
+                                      "COALESCE(r.is_calibrated, 'NO') as is_calibrated, r.calibrated_date, r.calibration_status " &
+                                      "FROM spare_instruments s " &
+                                      "LEFT JOIN (SELECT * FROM interchangeability WHERE id IN (SELECT MAX(id) FROM interchangeability GROUP BY ControlNo)) i ON s.ControlNo = i.ControlNo " &
+                                      "LEFT JOIN regular_calibration r ON s.ControlNo = r.control_no AND i.CycleName = r.CycleName"
+                Dim da As New MySqlDataAdapter(query, _con)
+                da.Fill(dt)
+            End If
+        Catch ex As Exception
+            Console.WriteLine("GetSpareItems Error: " & ex.Message)
+        End Try
+        Return dt
+    End Function
+
+    Public Sub UpdateSpareRFID(ByVal controlNo As String, ByVal newRfid As String)
+        Try
+            If MySQLDBConnect() = 1 Then
+                Dim query As String = "UPDATE spare_instruments SET RFIDTag = @rfid WHERE ControlNo = @ctrl"
+                Using cmd As New MySqlCommand(query, _con)
+                    cmd.Parameters.AddWithValue("@rfid", newRfid)
+                    cmd.Parameters.AddWithValue("@ctrl", controlNo)
+                    cmd.ExecuteNonQuery()
+                End Using
+            End If
+        Catch ex As Exception
+            Console.WriteLine("UpdateSpareRFID Error: " & ex.Message)
+        End Try
+    End Sub
+
     ' [LEGACY] Replaced by UpdateRecordStatus(tableName, controlNo, flag, status)
     ' which correctly targets the new type-specific tables (cards).
     ' Public Function UpdateInstrumentStatus(ByVal controlNo As String, ByVal statusValue As Integer) As Boolean
@@ -1723,7 +1819,7 @@ Public Class MySQLClass
     ' --- CALIBRATION MASTER TYPES CRUD ---
 
     Public Function GetCalibrationMasterTypes() As DataTable
-        Return ReadDatatable("SELECT * FROM calibrationmaster ORDER BY CalibrationMasterName ASC")
+        Return ReadDatatable("SELECT c.*, t.TypeImage FROM calibrationmaster c LEFT JOIN type_details t ON c.CalibrationMasterName = t.TypeName ORDER BY c.CalibrationMasterName ASC")
     End Function
 
     Public Function InsertCalibrationMasterType(ByVal masterName As String) As Boolean
@@ -4142,7 +4238,7 @@ Public Class MySQLClass
 
                 ' --- Regular Calibration Sync ---
                 Try
-                    ' 1. Add missing "Received" items to regular_calibration
+                    ' 1. Add missing "Received" items to regular_calibration (main status table)
                     Dim calibInsertSql = "INSERT INTO `regular_calibration` (instrument_name, control_no, status, is_calibrated, CycleName) " &
                                        "SELECT i.`InstrumentName`, i.`ControlNo`, i.`Status`, 'NO', @cycleName " &
                                        "FROM `interchangeability` i " &
@@ -4154,8 +4250,35 @@ Public Class MySQLClass
                         cmdInsert.ExecuteNonQuery()
                     End Using
 
+                    ' 1a. Also populate regular_calibration_instrument for Instrument-category items
+                    Dim calibInsertInstSql = "INSERT INTO `regular_calibration_instrument` (instrument_name, control_no, status, is_calibrated, CycleName) " &
+                                            "SELECT i.`InstrumentName`, i.`ControlNo`, i.`Status`, 'NO', @cycleName " &
+                                            "FROM `interchangeability` i " &
+                                            "LEFT JOIN `calibrationmapping` cm ON LOWER(cm.`type_name`) = LOWER(i.`InstrumentName`) " &
+                                            "LEFT JOIN `regular_calibration_instrument` rci ON rci.`control_no` = i.`ControlNo` AND rci.`CycleName` = @cycleName " &
+                                            "WHERE (TRIM(UPPER(i.`Status`)) LIKE 'RECEIV%' OR TRIM(UPPER(i.`Status`)) LIKE 'RECIEV%') " &
+                                            "AND rci.`control_no` IS NULL AND i.`CycleName` = @cycleName AND i.`ActionBy` = 'System' " &
+                                            "AND (cm.`category` IS NULL OR LOWER(cm.`category`) <> 'gauge')"
+                    Using cmdInsertInst As New MySqlCommand(calibInsertInstSql, _con)
+                        cmdInsertInst.Parameters.AddWithValue("@cycleName", cycleName)
+                        cmdInsertInst.ExecuteNonQuery()
+                    End Using
+
+                    ' 1b. Also populate regular_calibration_gauge for Gauge-category items
+                    Dim calibInsertGaugeSql = "INSERT INTO `regular_calibration_gauge` (instrument_name, control_no, status, is_calibrated, CycleName) " &
+                                             "SELECT i.`InstrumentName`, i.`ControlNo`, i.`Status`, 'NO', @cycleName " &
+                                             "FROM `interchangeability` i " &
+                                             "JOIN `calibrationmapping` cm ON LOWER(cm.`type_name`) = LOWER(i.`InstrumentName`) " &
+                                             "LEFT JOIN `regular_calibration_gauge` rcg ON rcg.`control_no` = i.`ControlNo` AND rcg.`CycleName` = @cycleName " &
+                                             "WHERE (TRIM(UPPER(i.`Status`)) LIKE 'RECEIV%' OR TRIM(UPPER(i.`Status`)) LIKE 'RECIEV%') " &
+                                             "AND rcg.`control_no` IS NULL AND i.`CycleName` = @cycleName AND i.`ActionBy` = 'System' " &
+                                             "AND LOWER(cm.`category`) = 'gauge'"
+                    Using cmdInsertGauge As New MySqlCommand(calibInsertGaugeSql, _con)
+                        cmdInsertGauge.Parameters.AddWithValue("@cycleName", cycleName)
+                        cmdInsertGauge.ExecuteNonQuery()
+                    End Using
+
                     ' 2. Remove items from regular_calibration that are no longer "Received" in interchangeability for this cycle
-                    ' Only handles items previously synced/added by System (import/sync)
                     Dim calibDeleteSql = "DELETE rc FROM `regular_calibration` rc " &
                                        "JOIN `interchangeability` i ON i.`ControlNo` = rc.`control_no` AND i.`CycleName` = rc.`CycleName` " &
                                        "WHERE rc.`CycleName` = @cycleName " &
@@ -4164,6 +4287,28 @@ Public Class MySQLClass
                     Using cmdDelete As New MySqlCommand(calibDeleteSql, _con)
                         cmdDelete.Parameters.AddWithValue("@cycleName", cycleName)
                         cmdDelete.ExecuteNonQuery()
+                    End Using
+
+                    ' 2a. Remove from split instrument table
+                    Dim calibDeleteInstSql = "DELETE rci FROM `regular_calibration_instrument` rci " &
+                                            "JOIN `interchangeability` i ON i.`ControlNo` = rci.`control_no` AND i.`CycleName` = rci.`CycleName` " &
+                                            "WHERE rci.`CycleName` = @cycleName " &
+                                            "AND NOT (TRIM(UPPER(i.`Status`)) LIKE 'RECEIV%' OR TRIM(UPPER(i.`Status`)) LIKE 'RECIEV%') " &
+                                            "AND i.`ActionBy` = 'System'"
+                    Using cmdDeleteInst As New MySqlCommand(calibDeleteInstSql, _con)
+                        cmdDeleteInst.Parameters.AddWithValue("@cycleName", cycleName)
+                        cmdDeleteInst.ExecuteNonQuery()
+                    End Using
+
+                    ' 2b. Remove from split gauge table
+                    Dim calibDeleteGaugeSql = "DELETE rcg FROM `regular_calibration_gauge` rcg " &
+                                             "JOIN `interchangeability` i ON i.`ControlNo` = rcg.`control_no` AND i.`CycleName` = rcg.`CycleName` " &
+                                             "WHERE rcg.`CycleName` = @cycleName " &
+                                             "AND NOT (TRIM(UPPER(i.`Status`)) LIKE 'RECEIV%' OR TRIM(UPPER(i.`Status`)) LIKE 'RECIEV%') " &
+                                             "AND i.`ActionBy` = 'System'"
+                    Using cmdDeleteGauge As New MySqlCommand(calibDeleteGaugeSql, _con)
+                        cmdDeleteGauge.Parameters.AddWithValue("@cycleName", cycleName)
+                        cmdDeleteGauge.ExecuteNonQuery()
                     End Using
                 Catch ex As Exception
                     Console.WriteLine("Sync Calibration Error: " & ex.Message)
@@ -4714,7 +4859,7 @@ Public Class MySQLClass
     Private Sub SyncToRegularCalibration(controlNo As String, instName As String, status As String, cycleName As String)
         Try
             If MySQLDBConnect() = 1 Then
-                ' Check if record exists for this specific instrument and cycle
+                ' --- 1. Upsert into the main regular_calibration status table ---
                 Dim checkSql = "SELECT id FROM regular_calibration WHERE control_no = @ctrl AND CycleName = @cycle"
                 Dim existingId As Object = Nothing
                 Using cmdCheck As New MySqlCommand(checkSql, _con)
@@ -4724,7 +4869,6 @@ Public Class MySQLClass
                 End Using
 
                 If existingId IsNot Nothing Then
-                    ' Update existing record for this cycle
                     Dim updateSql = "UPDATE regular_calibration SET instrument_name=@name, status=@status, is_calibrated='NO' WHERE control_no=@ctrl AND CycleName=@cycle"
                     Using cmdUpdate As New MySqlCommand(updateSql, _con)
                         cmdUpdate.Parameters.AddWithValue("@name", instName)
@@ -4734,7 +4878,6 @@ Public Class MySQLClass
                         cmdUpdate.ExecuteNonQuery()
                     End Using
                 Else
-                    ' Insert new record for this cycle
                     Dim insertSql = "INSERT INTO regular_calibration (instrument_name, control_no, status, is_calibrated, CycleName) " &
                                    "VALUES (@name, @ctrl, @status, 'NO', @cycle)"
                     Using cmdInsert As New MySqlCommand(insertSql, _con)
@@ -4743,6 +4886,41 @@ Public Class MySQLClass
                         cmdInsert.Parameters.AddWithValue("@status", status)
                         cmdInsert.Parameters.AddWithValue("@cycle", cycleName)
                         cmdInsert.ExecuteNonQuery()
+                    End Using
+                End If
+
+                ' --- 2. Also upsert into the split instrument/gauge table ---
+                Dim category = GetCategoryByInstrumentName(instName)
+                Dim splitTable = If(category.Equals("Gauge", StringComparison.OrdinalIgnoreCase),
+                                   "regular_calibration_gauge",
+                                   "regular_calibration_instrument")
+
+                Dim checkSplitSql = $"SELECT id FROM `{splitTable}` WHERE control_no = @ctrl AND CycleName = @cycle"
+                Dim existingSplitId As Object = Nothing
+                Using cmdCheckSplit As New MySqlCommand(checkSplitSql, _con)
+                    cmdCheckSplit.Parameters.AddWithValue("@ctrl", controlNo)
+                    cmdCheckSplit.Parameters.AddWithValue("@cycle", cycleName)
+                    existingSplitId = cmdCheckSplit.ExecuteScalar()
+                End Using
+
+                If existingSplitId IsNot Nothing Then
+                    Dim updateSplitSql = $"UPDATE `{splitTable}` SET instrument_name=@name, status=@status, is_calibrated='NO' WHERE control_no=@ctrl AND CycleName=@cycle"
+                    Using cmdUpdateSplit As New MySqlCommand(updateSplitSql, _con)
+                        cmdUpdateSplit.Parameters.AddWithValue("@name", instName)
+                        cmdUpdateSplit.Parameters.AddWithValue("@status", status)
+                        cmdUpdateSplit.Parameters.AddWithValue("@ctrl", controlNo)
+                        cmdUpdateSplit.Parameters.AddWithValue("@cycle", cycleName)
+                        cmdUpdateSplit.ExecuteNonQuery()
+                    End Using
+                Else
+                    Dim insertSplitSql = $"INSERT INTO `{splitTable}` (instrument_name, control_no, status, is_calibrated, CycleName) " &
+                                        "VALUES (@name, @ctrl, @status, 'NO', @cycle)"
+                    Using cmdInsertSplit As New MySqlCommand(insertSplitSql, _con)
+                        cmdInsertSplit.Parameters.AddWithValue("@name", instName)
+                        cmdInsertSplit.Parameters.AddWithValue("@ctrl", controlNo)
+                        cmdInsertSplit.Parameters.AddWithValue("@status", status)
+                        cmdInsertSplit.Parameters.AddWithValue("@cycle", cycleName)
+                        cmdInsertSplit.ExecuteNonQuery()
                     End Using
                 End If
             End If
@@ -4754,17 +4932,53 @@ Public Class MySQLClass
     Private Sub RemoveFromRegularCalibration(controlNo As String, cycleName As String)
         Try
             If MySQLDBConnect() = 1 Then
+                ' Remove from the main status table
                 Dim sql = "DELETE FROM regular_calibration WHERE control_no = @ctrl AND CycleName = @cycle"
                 Using cmd As New MySqlCommand(sql, _con)
                     cmd.Parameters.AddWithValue("@ctrl", controlNo)
                     cmd.Parameters.AddWithValue("@cycle", cycleName)
                     cmd.ExecuteNonQuery()
                 End Using
+                ' Also remove from the split instrument/gauge tables
+                Dim sqlInst = "DELETE FROM regular_calibration_instrument WHERE control_no = @ctrl AND CycleName = @cycle"
+                Using cmd2 As New MySqlCommand(sqlInst, _con)
+                    cmd2.Parameters.AddWithValue("@ctrl", controlNo)
+                    cmd2.Parameters.AddWithValue("@cycle", cycleName)
+                    cmd2.ExecuteNonQuery()
+                End Using
+                Dim sqlGauge = "DELETE FROM regular_calibration_gauge WHERE control_no = @ctrl AND CycleName = @cycle"
+                Using cmd3 As New MySqlCommand(sqlGauge, _con)
+                    cmd3.Parameters.AddWithValue("@ctrl", controlNo)
+                    cmd3.Parameters.AddWithValue("@cycle", cycleName)
+                    cmd3.ExecuteNonQuery()
+                End Using
             End If
         Catch ex As Exception
             Console.WriteLine("RemoveFromRegularCalibration Error: " & ex.Message)
         End Try
     End Sub
+
+    ''' <summary>
+    ''' Returns the calibration category ("Gauge" or "Instrument") for the given instrument name
+    ''' by looking up calibrationmapping. Defaults to "Instrument" if not found.
+    ''' </summary>
+    Private Function GetCategoryByInstrumentName(instrumentName As String) As String
+        Try
+            If MySQLDBConnect() = 1 Then
+                Dim sql = "SELECT category FROM calibrationmapping WHERE LOWER(type_name) = LOWER(@name) LIMIT 1"
+                Using cmd As New MySqlCommand(sql, _con)
+                    cmd.Parameters.AddWithValue("@name", instrumentName)
+                    Dim result = cmd.ExecuteScalar()
+                    If result IsNot Nothing AndAlso Not IsDBNull(result) Then
+                        Return result.ToString()
+                    End If
+                End Using
+            End If
+        Catch ex As Exception
+            Console.WriteLine("GetCategoryByInstrumentName Error: " & ex.Message)
+        End Try
+        Return "Instrument" ' Default to Instrument if lookup fails
+    End Function
 
     ''' <summary>
     ''' Returns True if the given controlNo has a reintroduction record for the given cycle.
@@ -6567,6 +6781,8 @@ Public Class MySQLClass
             If MySQLDBConnect() = 1 Then
                 Dim targetTable = If(String.IsNullOrEmpty(tableName), CurrentTargetTrackingTable, tableName)
                 Dim dueDate = calibDate.AddYears(1).AddDays(-1)
+
+                ' --- 1. Update the primary tracking table (regular_calibration or whichever is targeted) ---
                 Dim sql = $"UPDATE `{targetTable}` SET is_calibrated='YES', calibrated_date=@cDate, due_date=@dDate, calibration_status=@status WHERE control_no=@ctrl AND CycleName=@cycle"
                 Using cmd As New MySqlCommand(sql, _con)
                     cmd.Parameters.AddWithValue("@cDate", calibDate.ToString("yyyy-MM-dd"))
@@ -6574,8 +6790,41 @@ Public Class MySQLClass
                     cmd.Parameters.AddWithValue("@status", statusOkNg)
                     cmd.Parameters.AddWithValue("@ctrl", controlNo)
                     cmd.Parameters.AddWithValue("@cycle", cycleName)
-                    Return cmd.ExecuteNonQuery() > 0
+                    cmd.ExecuteNonQuery()
                 End Using
+
+                ' --- 2. If targeting regular_calibration, also update the split instrument/gauge table ---
+                If targetTable.Equals("regular_calibration", StringComparison.OrdinalIgnoreCase) Then
+                    ' Look up the instrument name for this control_no from regular_calibration
+                    Dim instNameSql = "SELECT instrument_name FROM regular_calibration WHERE control_no = @ctrl AND CycleName = @cycle LIMIT 1"
+                    Dim instName As String = ""
+                    Using cmdName As New MySqlCommand(instNameSql, _con)
+                        cmdName.Parameters.AddWithValue("@ctrl", controlNo)
+                        cmdName.Parameters.AddWithValue("@cycle", cycleName)
+                        Dim nameResult = cmdName.ExecuteScalar()
+                        If nameResult IsNot Nothing AndAlso Not IsDBNull(nameResult) Then
+                            instName = nameResult.ToString()
+                        End If
+                    End Using
+
+                    If Not String.IsNullOrEmpty(instName) Then
+                        Dim category = GetCategoryByInstrumentName(instName)
+                        Dim splitTable = If(category.Equals("Gauge", StringComparison.OrdinalIgnoreCase),
+                                           "regular_calibration_gauge",
+                                           "regular_calibration_instrument")
+                        Dim splitSql = $"UPDATE `{splitTable}` SET is_calibrated='YES', calibrated_date=@cDate, due_date=@dDate, calibration_status=@status WHERE control_no=@ctrl AND CycleName=@cycle"
+                        Using cmdSplit As New MySqlCommand(splitSql, _con)
+                            cmdSplit.Parameters.AddWithValue("@cDate", calibDate.ToString("yyyy-MM-dd"))
+                            cmdSplit.Parameters.AddWithValue("@dDate", dueDate.ToString("yyyy-MM-dd"))
+                            cmdSplit.Parameters.AddWithValue("@status", statusOkNg)
+                            cmdSplit.Parameters.AddWithValue("@ctrl", controlNo)
+                            cmdSplit.Parameters.AddWithValue("@cycle", cycleName)
+                            cmdSplit.ExecuteNonQuery()
+                        End Using
+                    End If
+                End If
+
+                Return True
             End If
         Catch ex As Exception
             Console.WriteLine("UpdateRegularCalibrationStatus Error: " & ex.Message)
@@ -6733,8 +6982,10 @@ Public Class MySQLClass
     Public Function WipeCalibrationData() As Boolean
         Try
             If MySQLDBConnect() = 1 Then
-                ' 1. Truncate status tracking tables
+                ' 1. Truncate status tracking tables (including split instrument/gauge tables)
                 ExecuteNonQuery("TRUNCATE TABLE regular_calibration")
+                ExecuteNonQuery("TRUNCATE TABLE regular_calibration_instrument")
+                ExecuteNonQuery("TRUNCATE TABLE regular_calibration_gauge")
                 ExecuteNonQuery("TRUNCATE TABLE new_addition_calibration")
                 ExecuteNonQuery("TRUNCATE TABLE reintroduction_calibration")
                 ExecuteNonQuery("TRUNCATE TABLE temp_issuance_calibration")
@@ -6766,9 +7017,11 @@ Public Class MySQLClass
             If MySQLDBConnect() = 1 Then
                 Dim pCycle As New MySqlParameter("@cycle", cycleName)
 
-                ' 1. Delete from regular_calibration status table
+                ' 1. Delete from regular_calibration status table (main + split tables)
                 ExecuteNonQuery("DELETE FROM regular_calibration WHERE CycleName = @cycle", pCycle)
-                
+                ExecuteNonQuery("DELETE FROM regular_calibration_instrument WHERE CycleName = @cycle", New MySqlParameter("@cycle", cycleName))
+                ExecuteNonQuery("DELETE FROM regular_calibration_gauge WHERE CycleName = @cycle", New MySqlParameter("@cycle", cycleName))
+
                 ' 1.1 Delete from other status tables
                 ExecuteNonQuery("DELETE FROM new_addition_calibration WHERE CycleName = @cycle", New MySqlParameter("@cycle", cycleName))
                 ExecuteNonQuery("DELETE FROM reintroduction_calibration WHERE CycleName = @cycle", New MySqlParameter("@cycle", cycleName))
@@ -13226,12 +13479,38 @@ Public Class MySQLClass
 
     ''' <summary>
     ''' Executes a full multi-statement SQL dump script (e.g. from backup restore).
-    ''' Uses MySqlScript which handles delimiter splitting correctly.
+    ''' Uses MySqlScript which handles delimiter splitting correctly with throttled progress updates.
     ''' </summary>
-    Public Function ExecuteSqlScript(sql As String) As Boolean
+    Public Function ExecuteSqlScript(sql As String, Optional progressCallback As Action(Of Double, String) = Nothing) As Boolean
         Try
             If MySQLDBConnect() = 1 Then
                 Dim script As New MySqlScript(_con, sql)
+                If progressCallback IsNot Nothing Then
+                    ' Fast count of semicolons without allocating huge string arrays
+                    Dim totalEstStatements As Integer = 0
+                    Dim scanIdx As Integer = 0
+                    While scanIdx < sql.Length
+                        scanIdx = sql.IndexOf(";"c, scanIdx)
+                        If scanIdx = -1 Then Exit While
+                        totalEstStatements += 1
+                        scanIdx += 1
+                    End While
+                    If totalEstStatements = 0 Then totalEstStatements = 1
+
+                    Dim executedCount As Integer = 0
+                    Dim lastReportTime As DateTime = DateTime.MinValue
+
+                    AddHandler script.StatementExecuted, Sub(s, e)
+                                                              executedCount += 1
+                                                              Dim now = DateTime.Now
+                                                              ' Throttle progress calls to at most once per 100ms (or on final statement)
+                                                              If (now - lastReportTime).TotalMilliseconds >= 100 OrElse executedCount >= totalEstStatements Then
+                                                                  lastReportTime = now
+                                                                  Dim pct = Math.Min(100.0, (executedCount / CDbl(totalEstStatements)) * 100.0)
+                                                                  progressCallback.Invoke(pct, $"Restoring SQL database ({executedCount}/{totalEstStatements} statements)...")
+                                                              End If
+                                                          End Sub
+                End If
                 script.Execute()
                 Return True
             End If

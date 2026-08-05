@@ -194,7 +194,11 @@ Public Class CycleDashboardViewModel
     Public Sub New()
         ' Initialize with empty data to prevent null reference errors on binding
         DepartmentSeries = Array.Empty(Of ISeries)()
-        DepartmentXAxes = {New Axis()}
+        DepartmentXAxes = {New Axis With {
+            .MinStep = 1,
+            .MinLimit = 0,
+            .TextSize = 12
+        }}
         
         IssuePieSeries = Array.Empty(Of ISeries)()
         ReceivePieSeries = Array.Empty(Of ISeries)()

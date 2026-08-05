@@ -9,6 +9,9 @@ Partial Class CalibrationPage
     Private _mySql As New MySQLClass()
     Private _previousTab As UIElement
     Private _currentInstrumentName As String
+    ' Tracks whether the currently open Regular Calibration card detail came from
+    ' the Instrument tab (regular_calibration_instrument) or Gauge tab (regular_calibration_gauge)
+    Private _currentRegularCalibCardTable As String = "regular_calibration_instrument"
 
     Public Sub New()
         ' This call is required by the designer.
@@ -110,42 +113,51 @@ Partial Class CalibrationPage
         RefreshAllGrids()
     End Sub
 
-    Private Sub LoadCalibrationData(tableName As String, comboCycle As ComboBox, dataGrid As DataGrid, instrumentControl As ItemsControl, gaugeControl As ItemsControl)
+    Private Sub LoadCalibrationData(tableName As String, comboCycle As ComboBox, dataGrid As DataGrid, instrumentControl As ItemsControl, gaugeControl As ItemsControl, Optional searchKeyword As String = "")
         If comboCycle.SelectedItem Is Nothing Then Return
         Dim selectedCycle = comboCycle.SelectedItem.ToString()
 
         Try
+            Dim whereSearch As String = ""
+            If Not String.IsNullOrEmpty(searchKeyword) Then
+                whereSearch = $" AND (control_no LIKE '%{searchKeyword.Replace("'", "''")}%' OR instrument_name LIKE '%{searchKeyword.Replace("'", "''")}%')"
+            End If
+
             ' 1. Load DataGrid data
             ' Only new_addition_calibration has the RequestNo column — keep other tables on the original 7 columns
             Dim extraCol As String = If(tableName = "new_addition_calibration", ", RequestNo", "")
             Dim queryGrid = $"SELECT instrument_name, control_no, status, is_calibrated, calibrated_date, due_date, calibration_status{extraCol} " &
                             $"FROM {tableName} " &
-                            $"WHERE CycleName = '{selectedCycle.Replace("'", "''")}'"
+                            $"WHERE CycleName = '{selectedCycle.Replace("'", "''")}'{whereSearch}"
             Dim dtGrid = _mySql.ReadDatatable(queryGrid)
             dataGrid.ItemsSource = dtGrid.DefaultView
 
             ' 2. Load and Partition Card Data
-            Dim queryCards = $"SELECT DISTINCT r.instrument_name, m.category " &
+            Dim queryCards = $"SELECT DISTINCT r.instrument_name, m.category, t.TypeImage " &
                              $"FROM {tableName} r " &
                              $"LEFT JOIN calibrationmapping m ON r.instrument_name = m.type_name " &
+                             $"LEFT JOIN type_details t ON r.instrument_name = t.TypeName " &
                              $"WHERE r.CycleName = '{selectedCycle.Replace("'", "''")}' " &
                              $"ORDER BY r.instrument_name ASC"
             Dim dtCards = _mySql.ReadDatatable(queryCards)
 
             Dim instrumentList As New DataTable()
             instrumentList.Columns.Add("instrument_name")
+            instrumentList.Columns.Add("TypeImage")
 
             Dim gaugeList As New DataTable()
             gaugeList.Columns.Add("instrument_name")
+            gaugeList.Columns.Add("TypeImage")
 
             For Each row As DataRow In dtCards.Rows
                 Dim name = row("instrument_name").ToString()
                 Dim category = row("category").ToString().ToLower()
+                Dim typeImg = row("TypeImage").ToString()
 
                 If category = "gauge" OrElse name.ToLower().Contains("gauge") Then
-                    gaugeList.Rows.Add(name)
+                    gaugeList.Rows.Add(name, typeImg)
                 Else
-                    instrumentList.Rows.Add(name)
+                    instrumentList.Rows.Add(name, typeImg)
                 End If
             Next
 
@@ -157,12 +169,59 @@ Partial Class CalibrationPage
         End Try
     End Sub
 
-    Private Sub LoadRegularCalibration()
-        LoadCalibrationData("regular_calibration", ComboCycle, RegularCalibDataGrid, InstrumentCardsControl, GaugeCardsControl)
+    Private Sub LoadRegularCalibration(Optional searchKeyword As String = "")
+        If ComboCycle.SelectedItem Is Nothing Then Return
+        Dim selectedCycle = ComboCycle.SelectedItem.ToString()
+
+        Try
+            Dim whereSearch As String = ""
+            If Not String.IsNullOrEmpty(searchKeyword) Then
+                whereSearch = $" AND (control_no LIKE '%{searchKeyword.Replace("'", "''")}%' OR instrument_name LIKE '%{searchKeyword.Replace("'", "''")}%')"
+            End If
+
+            ' 1. Calibration Status DataGrid — still reads from the main regular_calibration table
+            Dim queryGrid = $"SELECT instrument_name, control_no, status, is_calibrated, calibrated_date, due_date, calibration_status " &
+                            $"FROM regular_calibration " &
+                            $"WHERE CycleName = '{selectedCycle.Replace("'", "''")}'{whereSearch}"
+            Dim dtGrid = _mySql.ReadDatatable(queryGrid)
+            RegularCalibDataGrid.ItemsSource = dtGrid.DefaultView
+
+            ' 2. Instrument cards — read from regular_calibration_instrument
+            Dim queryInst = $"SELECT DISTINCT r.instrument_name, t.TypeImage " &
+                            $"FROM regular_calibration_instrument r " &
+                            $"LEFT JOIN type_details t ON r.instrument_name = t.TypeName " &
+                            $"WHERE r.CycleName = '{selectedCycle.Replace("'", "''")}' " &
+                            $"ORDER BY r.instrument_name ASC"
+            Dim dtInst = _mySql.ReadDatatable(queryInst)
+            InstrumentCardsControl.ItemsSource = dtInst.DefaultView
+
+            ' 3. Gauge cards — read from regular_calibration_gauge
+            Dim queryGauge = $"SELECT DISTINCT r.instrument_name, t.TypeImage " &
+                             $"FROM regular_calibration_gauge r " &
+                             $"LEFT JOIN type_details t ON r.instrument_name = t.TypeName " &
+                             $"WHERE r.CycleName = '{selectedCycle.Replace("'", "''")}' " &
+                             $"ORDER BY r.instrument_name ASC"
+            Dim dtGauge = _mySql.ReadDatatable(queryGauge)
+            GaugeCardsControl.ItemsSource = dtGauge.DefaultView
+
+        Catch ex As Exception
+            MessageBox.Show($"Error loading Regular Calibration data: " & ex.Message, "Error", MessageBoxButton.OK, MessageBoxImage.Error)
+        End Try
     End Sub
 
-    Private Sub LoadNewEditionCalibration()
-        LoadCalibrationData("new_addition_calibration", ComboNewEditionCycle, NewEditionCalibDataGrid, NewEditionInstrumentCardsControl, NewEditionGaugeCardsControl)
+    Private Sub BtnSearchRegular_Click(sender As Object, e As RoutedEventArgs)
+        LoadRegularCalibration(TxtSearchRegular.Text.Trim())
+    End Sub
+
+    Private Sub TxtSearchRegular_KeyDown(sender As Object, e As KeyEventArgs)
+        If e.Key = Key.Enter Then
+            LoadRegularCalibration(TxtSearchRegular.Text.Trim())
+            e.Handled = True
+        End If
+    End Sub
+
+    Private Sub LoadNewEditionCalibration(Optional searchKeyword As String = "")
+        LoadCalibrationData("new_addition_calibration", ComboNewEditionCycle, NewEditionCalibDataGrid, NewEditionInstrumentCardsControl, NewEditionGaugeCardsControl, searchKeyword)
 
         ' Populate the Request No filter combo
         Try
@@ -198,6 +257,17 @@ Partial Class CalibrationPage
         End Try
     End Sub
 
+    Private Sub BtnSearchNewEdition_Click(sender As Object, e As RoutedEventArgs)
+        LoadNewEditionCalibration(TxtSearchNewEdition.Text.Trim())
+    End Sub
+
+    Private Sub TxtSearchNewEdition_KeyDown(sender As Object, e As KeyEventArgs)
+        If e.Key = Key.Enter Then
+            LoadNewEditionCalibration(TxtSearchNewEdition.Text.Trim())
+            e.Handled = True
+        End If
+    End Sub
+
     Private _suppressNewEditionFilter As Boolean = False
 
     Private Sub ComboNewEditionRequestFilter_SelectionChanged(sender As Object, e As SelectionChangedEventArgs)
@@ -218,12 +288,34 @@ Partial Class CalibrationPage
         End If
     End Sub
 
-    Private Sub LoadReintroductionCalibration()
-        LoadCalibrationData("reintroduction_calibration", ComboReintroCycle, ReintroCalibDataGrid, ReintroInstrumentCardsControl, ReintroGaugeCardsControl)
+    Private Sub LoadReintroductionCalibration(Optional searchKeyword As String = "")
+        LoadCalibrationData("reintroduction_calibration", ComboReintroCycle, ReintroCalibDataGrid, ReintroInstrumentCardsControl, ReintroGaugeCardsControl, searchKeyword)
     End Sub
 
-    Private Sub LoadTempIssuanceCalibration()
-        LoadCalibrationData("temp_issuance_calibration", ComboTempIssuanceCycle, TempIssuanceCalibDataGrid, TempIssuanceInstrumentCardsControl, TempIssuanceGaugeCardsControl)
+    Private Sub BtnSearchReintro_Click(sender As Object, e As RoutedEventArgs)
+        LoadReintroductionCalibration(TxtSearchReintro.Text.Trim())
+    End Sub
+
+    Private Sub TxtSearchReintro_KeyDown(sender As Object, e As KeyEventArgs)
+        If e.Key = Key.Enter Then
+            LoadReintroductionCalibration(TxtSearchReintro.Text.Trim())
+            e.Handled = True
+        End If
+    End Sub
+
+    Private Sub LoadTempIssuanceCalibration(Optional searchKeyword As String = "")
+        LoadCalibrationData("temp_issuance_calibration", ComboTempIssuanceCycle, TempIssuanceCalibDataGrid, TempIssuanceInstrumentCardsControl, TempIssuanceGaugeCardsControl, searchKeyword)
+    End Sub
+
+    Private Sub BtnSearchTempIssuance_Click(sender As Object, e As RoutedEventArgs)
+        LoadTempIssuanceCalibration(TxtSearchTempIssuance.Text.Trim())
+    End Sub
+
+    Private Sub TxtSearchTempIssuance_KeyDown(sender As Object, e As KeyEventArgs)
+        If e.Key = Key.Enter Then
+            LoadTempIssuanceCalibration(TxtSearchTempIssuance.Text.Trim())
+            e.Handled = True
+        End If
     End Sub
 
     Private Sub RefreshAllGrids()
@@ -236,7 +328,8 @@ Partial Class CalibrationPage
         ' If we are currently in the detail view, refresh it as well
         If Not String.IsNullOrEmpty(_currentInstrumentName) Then
             If CardDetailTabView.Visibility = Visibility.Visible Then
-                LoadCardDetailData("regular_calibration", ComboCycle, DetailCalibDataGrid, _currentInstrumentName)
+                ' Use the tracked split table (instrument or gauge) for Regular Calibration cards
+                LoadCardDetailData(_currentRegularCalibCardTable, ComboCycle, DetailCalibDataGrid, _currentInstrumentName)
             ElseIf NewEditionCardDetailTabView.Visibility = Visibility.Visible Then
                 LoadCardDetailData("new_addition_calibration", ComboNewEditionCycle, NewEditionDetailCalibDataGrid, _currentInstrumentName)
             ElseIf ReintroCardDetailTabView.Visibility = Visibility.Visible Then
@@ -778,7 +871,16 @@ Partial Class CalibrationPage
         If RegularCalibTabView.Visibility = Visibility.Visible Then
             CardDetailTabView.Visibility = Visibility.Visible
             TxtDetailTitle.Text = $"Calibration: {instrumentName}"
-            LoadCardDetailData("regular_calibration", ComboCycle, DetailCalibDataGrid, instrumentName)
+            ' Determine which split table to query based on which card tab was active
+            If InstrumentTabView.Visibility = Visibility.Visible OrElse _previousTab Is InstrumentTabView Then
+                _currentRegularCalibCardTable = "regular_calibration_instrument"
+            ElseIf GaugeTabView.Visibility = Visibility.Visible OrElse _previousTab Is GaugeTabView Then
+                _currentRegularCalibCardTable = "regular_calibration_gauge"
+            Else
+                ' Default: try instrument, fallback handled at DB level
+                _currentRegularCalibCardTable = "regular_calibration_instrument"
+            End If
+            LoadCardDetailData(_currentRegularCalibCardTable, ComboCycle, DetailCalibDataGrid, instrumentName)
         ElseIf NewEditionCalibTabView.Visibility = Visibility.Visible Then
             NewEditionCardDetailTabView.Visibility = Visibility.Visible
             TxtNewEditionDetailTitle.Text = $"Calibration: {instrumentName}"
@@ -816,20 +918,69 @@ Partial Class CalibrationPage
         frm.ShowDialog()
     End Sub
 
-    Private Sub LoadCardDetailData(tableName As String, comboCycle As ComboBox, dataGrid As DataGrid, instrumentName As String)
+    Private Sub LoadCardDetailData(tableName As String, comboCycle As ComboBox, dataGrid As DataGrid, instrumentName As String, Optional searchKeyword As String = "")
         If comboCycle.SelectedItem Is Nothing Then Return
         Dim selectedCycle = comboCycle.SelectedItem.ToString()
 
         Try
+            Dim whereSearch As String = ""
+            If Not String.IsNullOrEmpty(searchKeyword) Then
+                whereSearch = $" AND control_no LIKE '%{searchKeyword.Replace("'", "''")}%'"
+            End If
+
             Dim query = $"SELECT instrument_name, control_no, status, is_calibrated, calibrated_date, due_date, calibration_status " &
                         $"FROM {tableName} " &
                         $"WHERE CycleName = '{selectedCycle.Replace("'", "''")}' " &
-                        $"AND instrument_name = '{instrumentName.Replace("'", "''")}'"
+                        $"AND instrument_name = '{instrumentName.Replace("'", "''")}'{whereSearch}"
             Dim dt = _mySql.ReadDatatable(query)
             dataGrid.ItemsSource = dt.DefaultView
         Catch ex As Exception
             MessageBox.Show($"Error loading details for {tableName}: " & ex.Message, "Error", MessageBoxButton.OK, MessageBoxImage.Error)
         End Try
+    End Sub
+
+    Private Sub BtnSearchDetail_Click(sender As Object, e As RoutedEventArgs)
+        LoadCardDetailData(_currentRegularCalibCardTable, ComboCycle, DetailCalibDataGrid, _currentInstrumentName, TxtSearchDetail.Text.Trim())
+    End Sub
+
+    Private Sub TxtSearchDetail_KeyDown(sender As Object, e As KeyEventArgs)
+        If e.Key = Key.Enter Then
+            LoadCardDetailData(_currentRegularCalibCardTable, ComboCycle, DetailCalibDataGrid, _currentInstrumentName, TxtSearchDetail.Text.Trim())
+            e.Handled = True
+        End If
+    End Sub
+
+    Private Sub BtnSearchNewEditionDetail_Click(sender As Object, e As RoutedEventArgs)
+        LoadCardDetailData("new_addition_calibration", ComboNewEditionCycle, NewEditionDetailCalibDataGrid, _currentInstrumentName, TxtSearchNewEditionDetail.Text.Trim())
+    End Sub
+
+    Private Sub TxtSearchNewEditionDetail_KeyDown(sender As Object, e As KeyEventArgs)
+        If e.Key = Key.Enter Then
+            LoadCardDetailData("new_addition_calibration", ComboNewEditionCycle, NewEditionDetailCalibDataGrid, _currentInstrumentName, TxtSearchNewEditionDetail.Text.Trim())
+            e.Handled = True
+        End If
+    End Sub
+
+    Private Sub BtnSearchReintroDetail_Click(sender As Object, e As RoutedEventArgs)
+        LoadCardDetailData("reintroduction_calibration", ComboReintroCycle, ReintroDetailCalibDataGrid, _currentInstrumentName, TxtSearchReintroDetail.Text.Trim())
+    End Sub
+
+    Private Sub TxtSearchReintroDetail_KeyDown(sender As Object, e As KeyEventArgs)
+        If e.Key = Key.Enter Then
+            LoadCardDetailData("reintroduction_calibration", ComboReintroCycle, ReintroDetailCalibDataGrid, _currentInstrumentName, TxtSearchReintroDetail.Text.Trim())
+            e.Handled = True
+        End If
+    End Sub
+
+    Private Sub BtnSearchTempIssuanceDetail_Click(sender As Object, e As RoutedEventArgs)
+        LoadCardDetailData("temp_issuance_calibration", ComboTempIssuanceCycle, TempIssuanceDetailCalibDataGrid, _currentInstrumentName, TxtSearchTempIssuanceDetail.Text.Trim())
+    End Sub
+
+    Private Sub TxtSearchTempIssuanceDetail_KeyDown(sender As Object, e As KeyEventArgs)
+        If e.Key = Key.Enter Then
+            LoadCardDetailData("temp_issuance_calibration", ComboTempIssuanceCycle, TempIssuanceDetailCalibDataGrid, _currentInstrumentName, TxtSearchTempIssuanceDetail.Text.Trim())
+            e.Handled = True
+        End If
     End Sub
 
     Private Sub BtnBackToCards_Click(sender As Object, e As RoutedEventArgs)
