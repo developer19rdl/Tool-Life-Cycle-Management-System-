@@ -4,6 +4,10 @@ Imports System.Reflection
 Imports ExcelDataReader
 Imports Microsoft.Win32
 Imports System.IO
+Imports LiveChartsCore
+Imports LiveChartsCore.SkiaSharpView
+Imports LiveChartsCore.SkiaSharpView.Painting
+Imports SkiaSharp
 
 Partial Class CalibrationPage
     Private _mySql As New MySQLClass()
@@ -13,9 +17,22 @@ Partial Class CalibrationPage
     ' the Instrument tab (regular_calibration_instrument) or Gauge tab (regular_calibration_gauge)
     Private _currentRegularCalibCardTable As String = "regular_calibration_instrument"
 
+    ' Calibration Dashboard ViewModel & Scope Filter
+    Private _calibDashboardVm As New CalibrationDashboardViewModel()
+    Private _selectedDashboardScope As String = "ALL"
+
+    ' Calibration Dashboard Data Caches for Chart Filtering
+    Private _calibDeptData As New List(Of DepartmentCalibDetailItem)()
+    Private _calibGaugeTypeData As New List(Of GaugeTypeCalibDetailItem)()
+    Private _trendDates As New List(Of Date)()
+    Private _combinedDtCache As DataTable
+
     Public Sub New()
         ' This call is required by the designer.
         InitializeComponent()
+
+        ' Bind Calibration Dashboard ViewModel
+        CalibrationDashboardTabView.DataContext = _calibDashboardVm
 
         ' Add any initialization after the InitializeComponent() call.
         LoadCycleDropdown()
@@ -44,7 +61,7 @@ Partial Class CalibrationPage
 
     Private Sub LoadCycleDropdown()
         Try
-            Dim combos As ComboBox() = {ComboCycle, ComboNewEditionCycle, ComboReintroCycle, ComboTempIssuanceCycle}
+            Dim combos As ComboBox() = {ComboCycle, ComboNewEditionCycle, ComboReintroCycle, ComboTempIssuanceCycle, ComboDashboardCycle}
 
             For Each cmb In combos
                 cmb.Items.Clear()
@@ -594,6 +611,7 @@ Partial Class CalibrationPage
         BtnTempIssuance.Tag = ""
         BtnCalibrationMaster.Tag = ""
         BtnNGList.Tag = ""
+        BtnCalibrationDashboard.Tag = ""
         BtnTest.Tag = ""
 
         ' Set selected tab button
@@ -606,6 +624,7 @@ Partial Class CalibrationPage
         TempIssuanceTabView.Visibility = Visibility.Collapsed
         CalibrationMasterTabView.Visibility = Visibility.Collapsed
         NGListTabView.Visibility = Visibility.Collapsed
+        CalibrationDashboardTabView.Visibility = Visibility.Collapsed
         TestTabView.Visibility = Visibility.Collapsed
 
         ' Show corresponding tab view
@@ -636,9 +655,279 @@ Partial Class CalibrationPage
         ElseIf clickedButton Is BtnNGList Then
             NGListTabView.Visibility = Visibility.Visible
             LoadNGList()
+        ElseIf clickedButton Is BtnCalibrationDashboard Then
+            CalibrationDashboardTabView.Visibility = Visibility.Visible
+            LoadCalibrationDashboardData()
         ElseIf clickedButton Is BtnTest Then
             TestTabView.Visibility = Visibility.Visible
         End If
+    End Sub
+
+    Private Sub DashboardSubTabButton_Click(sender As Object, e As RoutedEventArgs)
+        Dim clickedButton As Button = DirectCast(sender, Button)
+
+        BtnDashSubAllCombined.Tag = ""
+        BtnDashSubRegularCalib.Tag = ""
+        BtnDashSubNewEdition.Tag = ""
+        BtnDashSubReintro.Tag = ""
+        BtnDashSubTempIssuance.Tag = ""
+
+        clickedButton.Tag = "Selected"
+
+        If clickedButton Is BtnDashSubAllCombined Then
+            _selectedDashboardScope = "ALL"
+        ElseIf clickedButton Is BtnDashSubRegularCalib Then
+            _selectedDashboardScope = "regular_calibration"
+        ElseIf clickedButton Is BtnDashSubNewEdition Then
+            _selectedDashboardScope = "new_addition_calibration"
+        ElseIf clickedButton Is BtnDashSubReintro Then
+            _selectedDashboardScope = "reintroduction_calibration"
+        ElseIf clickedButton Is BtnDashSubTempIssuance Then
+            _selectedDashboardScope = "temp_issuance_calibration"
+        End If
+
+        LoadCalibrationDashboardData()
+    End Sub
+
+    Private Sub ComboDashboardCycle_SelectionChanged(sender As Object, e As SelectionChangedEventArgs)
+        LoadCalibrationDashboardData()
+    End Sub
+
+    Private Sub BtnRefreshDashboard_Click(sender As Object, e As RoutedEventArgs)
+        LoadCalibrationDashboardData()
+    End Sub
+
+    Private Sub LoadCalibrationDashboardData()
+        If ComboDashboardCycle Is Nothing OrElse ComboDashboardCycle.SelectedItem Is Nothing Then Return
+        Dim selectedCycle As String = ComboDashboardCycle.SelectedItem.ToString()
+
+        Try
+            Dim tablesToQuery As New List(Of String)()
+            If _selectedDashboardScope = "ALL" Then
+                tablesToQuery.AddRange({"regular_calibration", "new_addition_calibration", "reintroduction_calibration", "temp_issuance_calibration"})
+            Else
+                tablesToQuery.Add(_selectedDashboardScope)
+            End If
+
+            Dim combinedDt As New DataTable()
+            combinedDt.Columns.Add("instrument_name", GetType(String))
+            combinedDt.Columns.Add("control_no", GetType(String))
+            combinedDt.Columns.Add("status", GetType(String))
+            combinedDt.Columns.Add("is_calibrated", GetType(String))
+            combinedDt.Columns.Add("calibrated_date", GetType(String))
+            combinedDt.Columns.Add("due_date", GetType(String))
+            combinedDt.Columns.Add("calibration_status", GetType(String))
+            combinedDt.Columns.Add("Department", GetType(String))
+
+            For Each tbl In tablesToQuery
+                Try
+                    Dim sql = $"SELECT c.instrument_name, c.control_no, c.status, c.is_calibrated, c.calibrated_date, c.due_date, c.calibration_status, " &
+                              $"COALESCE(NULLIF(d.Department, ''), 'Unassigned') AS Department " &
+                              $"FROM `{tbl}` c " &
+                              $"LEFT JOIN department_list d ON c.control_no = d.`Control No` AND c.CycleName = d.CycleName " &
+                              $"WHERE c.CycleName = '{selectedCycle.Replace("'", "''")}'"
+                    Dim dt = _mySql.ReadDatatable(sql)
+                    For Each row As DataRow In dt.Rows
+                        Dim nRow = combinedDt.NewRow()
+                        nRow("instrument_name") = row("instrument_name").ToString()
+                        nRow("control_no") = row("control_no").ToString()
+                        nRow("status") = row("status").ToString()
+                        nRow("is_calibrated") = row("is_calibrated").ToString()
+                        nRow("calibrated_date") = row("calibrated_date").ToString()
+                        nRow("due_date") = row("due_date").ToString()
+                        nRow("calibration_status") = row("calibration_status").ToString()
+                        nRow("Department") = row("Department").ToString()
+                        combinedDt.Rows.Add(nRow)
+                    Next
+                Catch ex As Exception
+                    Console.WriteLine($"Error reading {tbl}: " & ex.Message)
+                End Try
+            Next
+
+            ' 1. Calculate Summary Totals
+            Dim totalCount As Integer = combinedDt.Rows.Count
+            Dim calibratedCount As Integer = 0
+            Dim overdueCount As Integer = 0
+            Dim pendingCount As Integer = 0
+
+            Dim todayDate As Date = Date.Today
+
+            For Each row As DataRow In combinedDt.Rows
+                Dim isCal = row("is_calibrated").ToString().Equals("YES", StringComparison.OrdinalIgnoreCase)
+                Dim calStatus = row("calibration_status").ToString().ToUpper()
+                Dim dueDateStr = row("due_date").ToString()
+
+                Dim isOverdueOrNG As Boolean = calStatus.Equals("FAIL") OrElse row("status").ToString().Equals("NG", StringComparison.OrdinalIgnoreCase)
+                If Not isOverdueOrNG AndAlso Not isCal AndAlso Not String.IsNullOrEmpty(dueDateStr) Then
+                    Dim dDate As Date
+                    If Date.TryParse(dueDateStr, dDate) Then
+                        If dDate < todayDate Then isOverdueOrNG = True
+                    End If
+                End If
+
+                If isCal OrElse calStatus = "PASS" Then
+                    calibratedCount += 1
+                ElseIf isOverdueOrNG Then
+                    overdueCount += 1
+                Else
+                    pendingCount += 1
+                End If
+            Next
+
+            Dim ratePercent As Double = If(totalCount > 0, (calibratedCount / CDbl(totalCount)) * 100.0, 0.0)
+
+            _calibDashboardVm.TotalItemsCount = totalCount
+            _calibDashboardVm.CalibratedCount = calibratedCount
+            _calibDashboardVm.PendingCount = pendingCount
+            _calibDashboardVm.OverdueNGCount = overdueCount
+            _calibDashboardVm.CompletionRatePercent = ratePercent
+
+            ' 2. Pie Chart: Calibration Status
+            Dim pieSeries As New List(Of ISeries)()
+            pieSeries.Add(New PieSeries(Of Integer) With {
+                .Values = New Integer() {calibratedCount},
+                .Name = "Calibrated",
+                .Fill = New SolidColorPaint(SKColor.Parse("#10B981"))
+            })
+            pieSeries.Add(New PieSeries(Of Integer) With {
+                .Values = New Integer() {pendingCount},
+                .Name = "Pending",
+                .Fill = New SolidColorPaint(SKColor.Parse("#F59E0B"))
+            })
+            pieSeries.Add(New PieSeries(Of Integer) With {
+                .Values = New Integer() {overdueCount},
+                .Name = "Overdue / NG",
+                .Fill = New SolidColorPaint(SKColor.Parse("#EF4444"))
+            })
+            _calibDashboardVm.StatusPieSeries = pieSeries.ToArray()
+
+            ' 3. Department Wise Breakdown
+            Dim deptDict As New Dictionary(Of String, Tuple(Of Integer, Integer))()
+            For Each row As DataRow In combinedDt.Rows
+                Dim dName = row("Department").ToString()
+                If String.IsNullOrWhiteSpace(dName) Then dName = "Unassigned"
+                Dim isCal = row("is_calibrated").ToString().Equals("YES", StringComparison.OrdinalIgnoreCase) OrElse row("calibration_status").ToString().Equals("PASS", StringComparison.OrdinalIgnoreCase)
+
+                If Not deptDict.ContainsKey(dName) Then
+                    deptDict(dName) = New Tuple(Of Integer, Integer)(0, 0)
+                End If
+                Dim cur = deptDict(dName)
+                deptDict(dName) = New Tuple(Of Integer, Integer)(cur.Item1 + 1, cur.Item2 + If(isCal, 1, 0))
+            Next
+
+            _calibDeptData.Clear()
+            _calibDashboardVm.DepartmentDetails.Clear()
+
+            For Each kvp In deptDict.OrderByDescending(Function(x) x.Value.Item1)
+                Dim deptName = kvp.Key
+                Dim total = kvp.Value.Item1
+                Dim calib = kvp.Value.Item2
+                Dim pend = Math.Max(0, total - calib)
+                Dim rateStr = If(total > 0, $"{(calib / CDbl(total)) * 100.0:F1}%", "0.0%")
+
+                Dim item As New DepartmentCalibDetailItem With {
+                    .DepartmentName = deptName,
+                    .TotalCount = total,
+                    .CalibratedCount = calib,
+                    .PendingCount = pend,
+                    .CompletionRate = rateStr
+                }
+                _calibDashboardVm.DepartmentDetails.Add(item)
+                _calibDeptData.Add(item)
+            Next
+
+            RenderDepartmentCalibChart()
+
+            ' 4. Gauge Type Wise Breakdown
+            Dim typeDict As New Dictionary(Of String, Tuple(Of Integer, Integer))()
+            For Each row As DataRow In combinedDt.Rows
+                Dim tName = row("instrument_name").ToString()
+                If String.IsNullOrWhiteSpace(tName) Then tName = "Unknown"
+                Dim isCal = row("is_calibrated").ToString().Equals("YES", StringComparison.OrdinalIgnoreCase) OrElse row("calibration_status").ToString().Equals("PASS", StringComparison.OrdinalIgnoreCase)
+
+                If Not typeDict.ContainsKey(tName) Then
+                    typeDict(tName) = New Tuple(Of Integer, Integer)(0, 0)
+                End If
+                Dim cur = typeDict(tName)
+                typeDict(tName) = New Tuple(Of Integer, Integer)(cur.Item1 + 1, cur.Item2 + If(isCal, 1, 0))
+            Next
+
+            _calibGaugeTypeData.Clear()
+            _calibDashboardVm.GaugeTypeDetails.Clear()
+
+            For Each kvp In typeDict.OrderByDescending(Function(x) x.Value.Item1)
+                Dim tName = kvp.Key
+                Dim total = kvp.Value.Item1
+                Dim calib = kvp.Value.Item2
+                Dim pend = Math.Max(0, total - calib)
+                Dim rateStr = If(total > 0, $"{(calib / CDbl(total)) * 100.0:F1}%", "0.0%")
+
+                Dim item As New GaugeTypeCalibDetailItem With {
+                    .GaugeTypeName = tName,
+                    .TotalCount = total,
+                    .CalibratedCount = calib,
+                    .PendingCount = pend,
+                    .CompletionRate = rateStr
+                }
+                _calibDashboardVm.GaugeTypeDetails.Add(item)
+                _calibGaugeTypeData.Add(item)
+            Next
+
+            RenderGaugeTypeCalibChart()
+
+            ' 5. Daily Calibration Activity Trend Graph
+            Dim dateDict As New SortedDictionary(Of Date, Integer)()
+            For Each row As DataRow In combinedDt.Rows
+                Dim isCal = row("is_calibrated").ToString().Equals("YES", StringComparison.OrdinalIgnoreCase) OrElse row("calibration_status").ToString().Equals("PASS", StringComparison.OrdinalIgnoreCase)
+                If isCal Then
+                    Dim calDateStr = row("calibrated_date").ToString()
+                    Dim parsedDate As Date
+                    If Date.TryParse(calDateStr, parsedDate) Then
+                        Dim dKey = parsedDate.Date
+                        If Not dateDict.ContainsKey(dKey) Then
+                            dateDict(dKey) = 0
+                        End If
+                        dateDict(dKey) += 1
+                    End If
+                End If
+            Next
+
+            _combinedDtCache = combinedDt
+            _trendDates.Clear()
+
+            Dim dateLabels As New List(Of String)()
+            Dim dateValues As New List(Of Integer)()
+            For Each kvp In dateDict
+                _trendDates.Add(kvp.Key)
+                dateLabels.Add(kvp.Key.ToString("dd-MMM"))
+                dateValues.Add(kvp.Value)
+            Next
+
+            If dateLabels.Count = 0 Then
+                dateLabels.Add("No Data")
+                dateValues.Add(0)
+            End If
+
+            _calibDashboardVm.TrendSeries = {
+                New LineSeries(Of Integer) With {
+                    .Values = dateValues.ToArray(),
+                    .Name = "Daily Calibrated",
+                    .Stroke = New SolidColorPaint(SKColor.Parse("#0263E0")) With {.StrokeThickness = 3},
+                    .GeometrySize = 8,
+                    .Fill = New SolidColorPaint(SKColor.Parse("#1A0263E0"))
+                }
+            }
+            _calibDashboardVm.TrendXAxes = {
+                New Axis With {
+                    .Labels = dateLabels.ToArray(),
+                    .LabelsRotation = 45,
+                    .TextSize = 10
+                }
+            }
+
+        Catch ex As Exception
+            MessageBox.Show("Error loading Calibration Dashboard data: " & ex.Message, "Dashboard Error", MessageBoxButton.OK, MessageBoxImage.Error)
+        End Try
     End Sub
 
     Private Sub MasterSubTabButton_Click(sender As Object, e As RoutedEventArgs)
@@ -1251,6 +1540,155 @@ Partial Class CalibrationPage
             PageTitle.Visibility = Visibility.Visible
             BtnPullUpToggle.Content = "Pull Up"
         End If
+    End Sub
+
+    Private Sub RbDeptFilter_Checked(sender As Object, e As RoutedEventArgs)
+        RenderDepartmentCalibChart()
+    End Sub
+
+    Private Sub RbGaugeFilter_Checked(sender As Object, e As RoutedEventArgs)
+        RenderGaugeTypeCalibChart()
+    End Sub
+
+    Private Sub RenderDepartmentCalibChart()
+        If _calibDashboardVm Is Nothing OrElse _calibDeptData Is Nothing Then Return
+
+        Dim isTop12 = If(RbDeptTop12 IsNot Nothing, RbDeptTop12.IsChecked.GetValueOrDefault(True), True)
+
+        Dim items = _calibDeptData.OrderByDescending(Function(x) x.TotalCount).ToList()
+        If isTop12 Then
+            items = items.Take(12).ToList()
+        End If
+
+        ' Order ascending by TotalCount so largest item renders at top of horizontal chart
+        items = items.OrderBy(Function(x) x.TotalCount).ToList()
+
+        Dim names As New List(Of String)()
+        Dim calibVals As New List(Of Integer)()
+        Dim pendVals As New List(Of Integer)()
+
+        For Each item In items
+            names.Add(item.DepartmentName)
+            calibVals.Add(item.CalibratedCount)
+            pendVals.Add(item.PendingCount)
+        Next
+
+        _calibDashboardVm.DepartmentSeries = {
+            New StackedRowSeries(Of Integer) With {
+                .Values = calibVals,
+                .Name = "Calibrated",
+                .MaxBarWidth = 15,
+                .Fill = New SolidColorPaint(SKColor.Parse("#10B981"))
+            },
+            New StackedRowSeries(Of Integer) With {
+                .Values = pendVals,
+                .Name = "Pending",
+                .MaxBarWidth = 15,
+                .Fill = New SolidColorPaint(SKColor.Parse("#F59E0B"))
+            }
+        }
+
+        _calibDashboardVm.DepartmentYAxes = {
+            New Axis With {
+                .Labels = names.ToArray(),
+                .MinStep = 1,
+                .ForceStepToMin = True,
+                .TextSize = 11
+            }
+        }
+        _calibDashboardVm.DepartmentXAxes = {
+            New Axis With {
+                .MinStep = 1,
+                .MinLimit = 0,
+                .TextSize = 11
+            }
+        }
+
+        If DepartmentChart IsNot Nothing Then
+            If isTop12 Then
+                DepartmentChart.Height = Double.NaN
+            Else
+                DepartmentChart.Height = Math.Max(280, items.Count * 30)
+            End If
+        End If
+    End Sub
+
+    Private Sub RenderGaugeTypeCalibChart()
+        If _calibDashboardVm Is Nothing OrElse _calibGaugeTypeData Is Nothing Then Return
+
+        Dim isTop12 = If(RbGaugeTop12 IsNot Nothing, RbGaugeTop12.IsChecked.GetValueOrDefault(True), True)
+
+        Dim items = _calibGaugeTypeData.OrderByDescending(Function(x) x.TotalCount).ToList()
+        If isTop12 Then
+            items = items.Take(12).ToList()
+        End If
+
+        ' Order ascending by TotalCount so largest item renders at top of horizontal chart
+        items = items.OrderBy(Function(x) x.TotalCount).ToList()
+
+        Dim names As New List(Of String)()
+        Dim calibVals As New List(Of Integer)()
+        Dim pendVals As New List(Of Integer)()
+
+        For Each item In items
+            names.Add(item.GaugeTypeName)
+            calibVals.Add(item.CalibratedCount)
+            pendVals.Add(item.PendingCount)
+        Next
+
+        _calibDashboardVm.GaugeTypeSeries = {
+            New StackedRowSeries(Of Integer) With {
+                .Values = calibVals,
+                .Name = "Calibrated",
+                .MaxBarWidth = 15,
+                .Fill = New SolidColorPaint(SKColor.Parse("#3B82F6"))
+            },
+            New StackedRowSeries(Of Integer) With {
+                .Values = pendVals,
+                .Name = "Pending",
+                .MaxBarWidth = 15,
+                .Fill = New SolidColorPaint(SKColor.Parse("#CBD5E1"))
+            }
+        }
+
+        _calibDashboardVm.GaugeTypeYAxes = {
+            New Axis With {
+                .Labels = names.ToArray(),
+                .MinStep = 1,
+                .ForceStepToMin = True,
+                .TextSize = 11
+            }
+        }
+        _calibDashboardVm.GaugeTypeXAxes = {
+            New Axis With {
+                .MinStep = 1,
+                .MinLimit = 0,
+                .TextSize = 11
+            }
+        }
+
+        If GaugeTypeChart IsNot Nothing Then
+            If isTop12 Then
+                GaugeTypeChart.Height = Double.NaN
+            Else
+                GaugeTypeChart.Height = Math.Max(280, items.Count * 30)
+            End If
+        End If
+    End Sub
+
+    Private Sub CalibTrendChart_DataPointerDown(sender As Object, e As IEnumerable(Of LiveChartsCore.Kernel.ChartPoint))
+        Dim point = e.FirstOrDefault()
+        If point Is Nothing Then Return
+
+        Dim idx = CInt(point.Coordinate.SecondaryValue)
+        If idx < 0 OrElse idx >= _trendDates.Count Then Return
+
+        Dim clickedDate = _trendDates(idx)
+        Dim cycleName = If(ComboDashboardCycle.SelectedItem?.ToString(), "")
+
+        Dim win As New DailyCalibratedToolsWindow(cycleName, clickedDate, _combinedDtCache)
+        win.Owner = Window.GetWindow(Me)
+        win.ShowDialog()
     End Sub
 
 End Class

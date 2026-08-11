@@ -4,6 +4,7 @@
       xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" 
       xmlns:d="http://schemas.microsoft.com/expression/blend/2008" 
       xmlns:local="clr-namespace:Honda"
+      xmlns:lvc="clr-namespace:LiveChartsCore.SkiaSharpView.WPF;assembly=LiveChartsCore.SkiaSharpView.WPF"
       mc:Ignorable="d" 
       d:DesignHeight="700" d:DesignWidth="1200"
       Title="Calibration"
@@ -12,6 +13,42 @@
       TextOptions.TextFormattingMode="Display">
 
     <Page.Resources>
+        <Style x:Key="SegmentedRadioButtonStyle" TargetType="RadioButton">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="#64748B" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Padding" Value="12,6" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border Background="{TemplateBinding Background}" 
+                                BorderBrush="{TemplateBinding BorderBrush}" 
+                                BorderThickness="{TemplateBinding BorderThickness}" 
+                                CornerRadius="4" x:Name="border">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Foreground" Value="#1E293B" />
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="border" Property="Background" Value="White" />
+                                <Setter TargetName="border" Property="Effect">
+                                    <Setter.Value>
+                                        <DropShadowEffect BlurRadius="4" ShadowDepth="1" Opacity="0.1" />
+                                    </Setter.Value>
+                                </Setter>
+                                <Setter Property="Foreground" Value="#0263E0" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <local:Base64ToImageConverter x:Key="Base64ToImageConverter" />
         <local:Base64ToVisibilityConverter x:Key="Base64ToVisibilityConverter" />
         <Style x:Key="CalibrationCardStyle" TargetType="Border">
@@ -381,6 +418,7 @@
                 <Button Content="Temp Issuance" Style="{StaticResource TabButtonStyle}" Name="BtnTempIssuance" Click="TabButton_Click" />
                 <Button Content="Calibration Master" Style="{StaticResource TabButtonStyle}" Name="BtnCalibrationMaster" Click="TabButton_Click" />
                 <Button Content="NG List" Style="{StaticResource TabButtonStyle}" Name="BtnNGList" Click="TabButton_Click" />
+                <Button Content="Calibration Dashboard" Style="{StaticResource TabButtonStyle}" Name="BtnCalibrationDashboard" Click="TabButton_Click" />
                 <Button Content="Test" Style="{StaticResource TabButtonStyle}" Name="BtnTest" Click="TabButton_Click" />
             </StackPanel>
 
@@ -1382,6 +1420,245 @@
                             </DataGrid.Columns>
                         </DataGrid>
                     </Border>
+                </Grid>
+
+                <!-- Calibration Dashboard Tab View -->
+                <Grid x:Name="CalibrationDashboardTabView" Visibility="Collapsed">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel Margin="0,0,0,20">
+                            <!-- Header Toolbar: Sub-Tabs & Global Filters -->
+                            <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="15" Margin="0,0,0,20">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <!-- Sub-Tabs -->
+                                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock Text="Category Scope:" FontWeight="Bold" FontSize="13" Foreground="#475569" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                                        <Button Content="All Combined" Style="{StaticResource SubTabButtonStyle}" Tag="Selected" x:Name="BtnDashSubAllCombined" Click="DashboardSubTabButton_Click"/>
+                                        <Button Content="Regular Calibration" Style="{StaticResource SubTabButtonStyle}" x:Name="BtnDashSubRegularCalib" Click="DashboardSubTabButton_Click"/>
+                                        <Button Content="New Addition Calibration" Style="{StaticResource SubTabButtonStyle}" x:Name="BtnDashSubNewEdition" Click="DashboardSubTabButton_Click"/>
+                                        <Button Content="Reintroduction" Style="{StaticResource SubTabButtonStyle}" x:Name="BtnDashSubReintro" Click="DashboardSubTabButton_Click"/>
+                                        <Button Content="Temp Issuance" Style="{StaticResource SubTabButtonStyle}" x:Name="BtnDashSubTempIssuance" Click="DashboardSubTabButton_Click"/>
+                                    </StackPanel>
+
+                                    <!-- Global Filters -->
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock Text="Cycle:" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="#64748B" />
+                                        <ComboBox x:Name="ComboDashboardCycle" Width="200" SelectionChanged="ComboDashboardCycle_SelectionChanged" />
+                                        <Button Content="🔄 Refresh" Style="{StaticResource ActionButtonStyle}" Margin="12,0,0,0" x:Name="BtnRefreshDashboard" Click="BtnRefreshDashboard_Click" />
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+
+                            <!-- Executive Summary Cards (Row 0) -->
+                            <Grid Margin="0,0,0,20">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="16" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="16" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="16" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+
+                                <!-- Total Gauges/Instruments -->
+                                <Border Grid.Column="0" Background="White" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="8" Padding="15">
+                                    <StackPanel>
+                                        <TextBlock Text="TOTAL GAUGES" FontSize="12" FontWeight="Bold" Foreground="#64748B" />
+                                        <TextBlock Text="{Binding TotalItemsCount}" FontSize="24" FontWeight="Bold" Foreground="#1E293B" Margin="0,6,0,0" />
+                                        <TextBlock Text="In Calibration Scope" FontSize="11" Foreground="#94A3B8" Margin="0,4,0,0"/>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Total Calibrated -->
+                                <Border Grid.Column="2" Background="White" BorderBrush="#10B981" BorderThickness="1" CornerRadius="8" Padding="15">
+                                    <StackPanel>
+                                        <Grid>
+                                            <TextBlock Text="CALIBRATED" FontSize="12" FontWeight="Bold" Foreground="#059669" />
+                                            <Border HorizontalAlignment="Right" Background="#D1FAE5" CornerRadius="10" Padding="8,2">
+                                                <TextBlock Text="{Binding CompletionRatePercent, StringFormat='{}{0:F1}%'}" FontSize="11" FontWeight="Bold" Foreground="#047857"/>
+                                            </Border>
+                                        </Grid>
+                                        <TextBlock Text="{Binding CalibratedCount}" FontSize="24" FontWeight="Bold" Foreground="#10B981" Margin="0,6,0,0" />
+                                        <TextBlock Text="Calibration Completed" FontSize="11" Foreground="#059669" Margin="0,4,0,0"/>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Calibration Pending -->
+                                <Border Grid.Column="4" Background="White" BorderBrush="#F59E0B" BorderThickness="1" CornerRadius="8" Padding="15">
+                                    <StackPanel>
+                                        <TextBlock Text="PENDING CALIBRATION" FontSize="12" FontWeight="Bold" Foreground="#D97706" />
+                                        <TextBlock Text="{Binding PendingCount}" FontSize="24" FontWeight="Bold" Foreground="#F59E0B" Margin="0,6,0,0" />
+                                        <TextBlock Text="Action Required" FontSize="11" Foreground="#D97706" Margin="0,4,0,0"/>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Overdue / NG Count -->
+                                <Border Grid.Column="6" Background="White" BorderBrush="#EF4444" BorderThickness="1" CornerRadius="8" Padding="15">
+                                    <StackPanel>
+                                        <TextBlock Text="OVERDUE / FAIL (NG)" FontSize="12" FontWeight="Bold" Foreground="#DC2626" />
+                                        <TextBlock Text="{Binding OverdueNGCount}" FontSize="24" FontWeight="Bold" Foreground="#EF4444" Margin="0,6,0,0" />
+                                        <TextBlock Text="Failed or Overdue" FontSize="11" Foreground="#DC2626" Margin="0,4,0,0"/>
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
+
+                            <!-- Row 1 Charts: Calibration Status Doughnut & Gauge Type Wise Bar Chart -->
+                            <Grid MinHeight="350" Margin="0,0,0,20">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="1*" />
+                                    <ColumnDefinition Width="20" />
+                                    <ColumnDefinition Width="1.4*" />
+                                </Grid.ColumnDefinitions>
+
+                                <!-- Overall Status Doughnut -->
+                                <Border Grid.Column="0" Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="15" Height="350">
+                                    <Grid>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="*" />
+                                        </Grid.RowDefinitions>
+                                        <TextBlock Grid.Row="0" Text="Overall Calibration Status" FontWeight="Bold" FontSize="16" Foreground="#1E293B" Margin="0,0,0,10" />
+                                        <lvc:PieChart Grid.Row="1" Series="{Binding StatusPieSeries}" InitialRotation="-90" MaxAngle="360" LegendPosition="Bottom" />
+                                    </Grid>
+                                </Border>
+
+                                <!-- Gauge Type Wise Breakdown Chart -->
+                                <Border Grid.Column="2" Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="15" Height="350">
+                                    <Grid>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="*" />
+                                        </Grid.RowDefinitions>
+                                        
+                                        <Grid Grid.Row="0" Margin="0,0,0,10">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                                <TextBlock Text="Gauge / Instrument Type Wise Calibration" FontWeight="Bold" FontSize="16" Foreground="#1E293B" />
+                                            </StackPanel>
+                                            
+                                            <!-- Toggle Buttons -->
+                                            <Border Grid.Column="1" Background="#F1F5F9" CornerRadius="6" BorderBrush="#E2E8F0" BorderThickness="1" Padding="2" VerticalAlignment="Center">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <RadioButton x:Name="RbGaugeTop12" Content="Top 12" GroupName="GaugeFilter" IsChecked="True" Checked="RbGaugeFilter_Checked"
+                                                                 Style="{StaticResource SegmentedRadioButtonStyle}" />
+                                                    <RadioButton x:Name="RbGaugeAll" Content="All types" GroupName="GaugeFilter" Checked="RbGaugeFilter_Checked"
+                                                                 Style="{StaticResource SegmentedRadioButtonStyle}" />
+                                                </StackPanel>
+                                            </Border>
+                                        </Grid>
+
+                                        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                            <lvc:CartesianChart x:Name="GaugeTypeChart" Series="{Binding GaugeTypeSeries}" XAxes="{Binding GaugeTypeXAxes}" YAxes="{Binding GaugeTypeYAxes}" LegendPosition="Top" LegendTextSize="12" MinHeight="280" />
+                                        </ScrollViewer>
+                                    </Grid>
+                                </Border>
+                            </Grid>
+
+                            <!-- Row 2 Charts: Department Wise Performance Bar Chart & Daily Calibration Graph -->
+                            <Grid MinHeight="350" Margin="0,0,0,20">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="1.4*" />
+                                    <ColumnDefinition Width="20" />
+                                    <ColumnDefinition Width="1*" />
+                                </Grid.ColumnDefinitions>
+
+                                <!-- Department Wise Bar Chart -->
+                                <Border Grid.Column="0" Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="15" Height="350">
+                                    <Grid>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="*" />
+                                        </Grid.RowDefinitions>
+
+                                        <Grid Grid.Row="0" Margin="0,0,0,10">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                                <TextBlock Text="Department Wise Calibration Status" FontWeight="Bold" FontSize="16" Foreground="#1E293B" />
+                                            </StackPanel>
+
+                                            <!-- Toggle Buttons -->
+                                            <Border Grid.Column="1" Background="#F1F5F9" CornerRadius="6" BorderBrush="#E2E8F0" BorderThickness="1" Padding="2" VerticalAlignment="Center">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <RadioButton x:Name="RbDeptTop12" Content="Top 12" GroupName="CalibDeptFilter" IsChecked="True" Checked="RbDeptFilter_Checked"
+                                                                 Style="{StaticResource SegmentedRadioButtonStyle}" />
+                                                    <RadioButton x:Name="RbDeptAll" Content="All departments" GroupName="CalibDeptFilter" Checked="RbDeptFilter_Checked"
+                                                                 Style="{StaticResource SegmentedRadioButtonStyle}" />
+                                                </StackPanel>
+                                            </Border>
+                                        </Grid>
+
+                                        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                            <lvc:CartesianChart x:Name="DepartmentChart" Series="{Binding DepartmentSeries}" XAxes="{Binding DepartmentXAxes}" YAxes="{Binding DepartmentYAxes}" LegendPosition="Top" LegendTextSize="12" MinHeight="280" />
+                                        </ScrollViewer>
+                                    </Grid>
+                                </Border>
+
+                                <!-- Daily Calibration Trend Graph -->
+                                <Border Grid.Column="2" Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="15" Height="350">
+                                    <Grid>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="*" />
+                                        </Grid.RowDefinitions>
+                                        <TextBlock Grid.Row="0" Text="Daily Calibration Activity (Trend)" FontWeight="Bold" FontSize="16" Foreground="#1E293B" Margin="0,0,0,10" />
+                                        <lvc:CartesianChart x:Name="TrendChart" Grid.Row="1" Series="{Binding TrendSeries}" XAxes="{Binding TrendXAxes}" YAxes="{Binding TrendYAxes}" LegendPosition="Bottom" DataPointerDown="CalibTrendChart_DataPointerDown" Cursor="Hand" />
+                                    </Grid>
+                                </Border>
+                            </Grid>
+
+                            <!-- Row 3 Data Tables: Department Details & Gauge Type Details -->
+                            <Grid Margin="0,0,0,20">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="1*" />
+                                    <ColumnDefinition Width="20" />
+                                    <ColumnDefinition Width="1*" />
+                                </Grid.ColumnDefinitions>
+
+                                <!-- Department Details Table -->
+                                <Border Grid.Column="0" Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="20">
+                                    <StackPanel>
+                                        <TextBlock Text="Department Calibration Summary" FontWeight="Bold" FontSize="16" Foreground="#1E293B" Margin="0,0,0,12"/>
+                                        <DataGrid ItemsSource="{Binding DepartmentDetails}" AutoGenerateColumns="False" IsReadOnly="True" Style="{StaticResource CalibrationDataGridStyle}" MaxHeight="300">
+                                            <DataGrid.Columns>
+                                                <DataGridTextColumn Header="Department" Binding="{Binding DepartmentName}" Width="*" ElementStyle="{StaticResource DataGridCellTextBlockStyle}"/>
+                                                <DataGridTextColumn Header="Total" Binding="{Binding TotalCount}" Width="65" ElementStyle="{StaticResource DataGridCellTextBlockStyle}"/>
+                                                <DataGridTextColumn Header="Calibrated" Binding="{Binding CalibratedCount}" Width="80" ElementStyle="{StaticResource DataGridCellTextBlockStyle}"/>
+                                                <DataGridTextColumn Header="Pending" Binding="{Binding PendingCount}" Width="75" ElementStyle="{StaticResource DataGridCellTextBlockStyle}"/>
+                                                <DataGridTextColumn Header="Rate" Binding="{Binding CompletionRate}" Width="70" ElementStyle="{StaticResource DataGridCellTextBlockStyle}"/>
+                                            </DataGrid.Columns>
+                                        </DataGrid>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Gauge Type Details Table -->
+                                <Border Grid.Column="2" Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="20">
+                                    <StackPanel>
+                                        <TextBlock Text="Gauge / Instrument Type Summary" FontWeight="Bold" FontSize="16" Foreground="#1E293B" Margin="0,0,0,12"/>
+                                        <DataGrid ItemsSource="{Binding GaugeTypeDetails}" AutoGenerateColumns="False" IsReadOnly="True" Style="{StaticResource CalibrationDataGridStyle}" MaxHeight="300">
+                                            <DataGrid.Columns>
+                                                <DataGridTextColumn Header="Gauge Type" Binding="{Binding GaugeTypeName}" Width="*" ElementStyle="{StaticResource DataGridCellTextBlockStyle}"/>
+                                                <DataGridTextColumn Header="Total" Binding="{Binding TotalCount}" Width="65" ElementStyle="{StaticResource DataGridCellTextBlockStyle}"/>
+                                                <DataGridTextColumn Header="Calibrated" Binding="{Binding CalibratedCount}" Width="80" ElementStyle="{StaticResource DataGridCellTextBlockStyle}"/>
+                                                <DataGridTextColumn Header="Pending" Binding="{Binding PendingCount}" Width="75" ElementStyle="{StaticResource DataGridCellTextBlockStyle}"/>
+                                                <DataGridTextColumn Header="Rate" Binding="{Binding CompletionRate}" Width="70" ElementStyle="{StaticResource DataGridCellTextBlockStyle}"/>
+                                            </DataGrid.Columns>
+                                        </DataGrid>
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
+                        </StackPanel>
+                    </ScrollViewer>
                 </Grid>
             </Grid>
         </Border>

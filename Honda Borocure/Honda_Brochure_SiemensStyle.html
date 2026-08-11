@@ -1,0 +1,797 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tool Lifecycle Management System — Industrial Product Brochure</title>
+  <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500;700;900&display=swap" rel="stylesheet" />
+  <style>
+    /* ==========================================================================
+       SIEMENS INDUSTRIAL DATASHEET & BROCHURE STYLESHEET (4-PAGE A4)
+       Corporate Petrol Teal & Industrial Blue Palette
+       ========================================================================== */
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    @page {
+      size: A4 portrait;
+      margin: 0;
+    }
+
+    html, body {
+      background-color: #E2E8F0; /* Soft gray workspace background for viewing */
+      font-family: 'Roboto', 'Segoe UI', Arial, sans-serif;
+      color: #1A202C;
+      font-size: 12.5px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* A4 Container Setup */
+    .a4-page {
+      width: 210mm;
+      min-height: 297mm;
+      height: 297mm;
+      margin: 20px auto;
+      background: #FFFFFF;
+      padding: 14mm 16mm 14mm 16mm;
+      position: relative;
+      box-shadow: 0 4px 15px rgba(0, 0, 0, 0.1);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      page-break-after: always;
+      page-break-inside: avoid;
+      overflow: hidden;
+    }
+
+    /* BRAND STRIP (Siemens Petrol Teal & Industrial Blue Gradient) */
+    .top-brand-strip {
+      height: 6px;
+      background: linear-gradient(90deg, #00646E 0%, #009999 50%, #003366 100%);
+      margin: -14mm -16mm 10mm -16mm;
+    }
+
+    .header-logo-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding-bottom: 10px;
+      border-bottom: 1px solid #CBD5E1;
+      margin-bottom: 14px;
+    }
+
+    .header-brand-title {
+      font-size: 19px;
+      font-weight: 900;
+      color: #003366;
+      letter-spacing: 0.5px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .header-brand-title sup {
+      font-size: 11px;
+      color: #009999;
+      font-weight: 700;
+    }
+
+    .header-brand-sub {
+      font-size: 12px;
+      font-weight: 500;
+      color: #00646E;
+      text-transform: uppercase;
+      letter-spacing: 0.3px;
+      padding-left: 10px;
+      border-left: 2px solid #CBD5E1;
+    }
+
+    .logo-rdl {
+      height: 40px;
+      width: auto;
+      object-fit: contain;
+    }
+
+    /* PRODUCT TITLE RIBBON */
+    .product-title-banner {
+      background: linear-gradient(90deg, #00646E 0%, #004D56 100%);
+      border-left: 5px solid #009999;
+      color: #FFFFFF;
+      padding: 13px 16px;
+      border-radius: 2px;
+      margin-bottom: 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .product-title-banner h1 {
+      font-size: 19.5px;
+      font-weight: 700;
+      letter-spacing: 0.3px;
+      line-height: 1.2;
+      text-transform: uppercase;
+    }
+
+    .product-title-banner .subtitle {
+      font-size: 11.5px;
+      font-weight: 400;
+      color: #E0F2F1;
+      margin-top: 2px;
+    }
+
+    .doc-badge {
+      background: #003366;
+      color: #00E5FF;
+      font-weight: 700;
+      font-size: 10.5px;
+      padding: 5px 10px;
+      border-radius: 2px;
+      letter-spacing: 0.5px;
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+
+    /* GRID & LAYOUTS */
+    .grid-2col {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+      margin-bottom: 14px;
+    }
+
+    .grid-3col {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+
+    .grid-70-30 {
+      display: grid;
+      grid-template-columns: 66% 32%;
+      gap: 2%;
+      margin-bottom: 14px;
+    }
+
+    /* SECTION HEADINGS */
+    .section-header {
+      font-size: 13.5px;
+      font-weight: 700;
+      color: #003366;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      padding-bottom: 3px;
+      border-bottom: 2px solid #00646E;
+      margin-bottom: 12px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .section-header::before {
+      content: '';
+      display: inline-block;
+      width: 4px;
+      height: 13px;
+      background-color: #009999;
+    }
+
+    p {
+      color: #334155;
+      font-size: 11.8px;
+      line-height: 1.55;
+      margin-bottom: 8px;
+      text-align: justify;
+    }
+
+    /* HIGHLIGHT CARDS & BOXES */
+    .info-card {
+      border: 1px solid #CBD5E1;
+      border-left: 4px solid #00646E;
+      padding: 11px 13px;
+      background: #F8FAFC;
+      border-radius: 2px;
+      height: 100%;
+    }
+
+    .info-card h3 {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: #003366;
+      margin-bottom: 5px;
+    }
+
+    .info-card p {
+      font-size: 11px;
+      margin-bottom: 0;
+      text-align: left;
+    }
+
+    /* FEATURE BULLETS */
+    .feature-list {
+      list-style: none;
+      padding: 0;
+      margin-bottom: 8px;
+    }
+
+    .feature-list li {
+      font-size: 11px;
+      color: #2D3748;
+      position: relative;
+      padding-left: 14px;
+      margin-bottom: 6px;
+      line-height: 1.4;
+    }
+
+    .feature-list li::before {
+      content: '■';
+      color: #009999;
+      font-size: 7px;
+      position: absolute;
+      left: 0;
+      top: 2px;
+    }
+
+    /* PROTOCOL & STATUS MATRIX TABLE */
+    .protocol-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 10.5px;
+      margin-bottom: 12px;
+    }
+
+    .protocol-table th {
+      background: #003366;
+      color: #FFFFFF;
+      font-weight: 700;
+      text-align: left;
+      padding: 6px 10px;
+      text-transform: uppercase;
+      font-size: 10px;
+      letter-spacing: 0.3px;
+      border: 1px solid #003366;
+    }
+
+    .protocol-table td {
+      padding: 5.5px 10px;
+      border: 1px solid #CBD5E1;
+      color: #1E293B;
+    }
+
+    .protocol-table tr:nth-child(even) td {
+      background-color: #F1F5F9;
+    }
+
+    .badge-protocol {
+      display: inline-block;
+      padding: 2px 6px;
+      font-weight: 700;
+      font-size: 9.5px;
+      border-radius: 2px;
+      background: #FEF2F2;
+      color: #991B1B;
+      border: 1px solid #FCA5A5;
+    }
+
+    .badge-green {
+      background: #ECFDF5;
+      color: #065F46;
+      border: 1px solid #6EE7B7;
+    }
+
+    .badge-blue {
+      background: #EFF6FF;
+      color: #1E40AF;
+      border: 1px solid #93C5FD;
+    }
+
+    /* DIAGRAM & GRAPHICS CONTAINER */
+    .diagram-container {
+      border: 1px solid #CBD5E1;
+      background: #FFFFFF;
+      padding: 10px;
+      border-radius: 2px;
+      text-align: center;
+      margin-bottom: 12px;
+    }
+
+    .diagram-container img {
+      max-width: 100%;
+      height: auto;
+      object-fit: contain;
+    }
+
+    .diagram-caption {
+      font-size: 10.5px;
+      color: #64748B;
+      margin-top: 4px;
+      font-style: italic;
+    }
+
+    /* TECHNICAL SPECIFICATIONS TABLE */
+    .spec-grid-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 11px;
+      margin-bottom: 14px;
+    }
+
+    .spec-grid-table th {
+      background: #00646E;
+      color: #FFFFFF;
+      font-size: 10.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      padding: 7px 12px;
+      text-align: left;
+      border: 1px solid #00646E;
+    }
+
+    .spec-grid-table td {
+      padding: 6.5px 12px;
+      border: 1px solid #E2E8F0;
+      vertical-align: top;
+    }
+
+    .spec-grid-table td.spec-param {
+      font-weight: 700;
+      color: #003366;
+      width: 30%;
+      background: #F8FAFC;
+    }
+
+    /* KEY BENEFIT BOX */
+    .callout-banner {
+      background: linear-gradient(135deg, #F0FDFA 0%, #CCFBF1 100%);
+      border: 1px solid #99F6E4;
+      border-left: 4px solid #00646E;
+      padding: 10px 14px;
+      margin-bottom: 14px;
+      border-radius: 2px;
+    }
+
+    .callout-banner h4 {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: #004D40;
+      margin-bottom: 4px;
+    }
+
+    .callout-banner p {
+      font-size: 11.2px;
+      color: #00695C;
+      margin-bottom: 0;
+      text-align: left;
+    }
+
+    /* FOOTER */
+    .page-footer {
+      border-top: 1px solid #CBD5E1;
+      padding-top: 8px;
+      margin-top: auto;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 10px;
+      color: #64748B;
+    }
+
+    .footer-left {
+      line-height: 1.3;
+    }
+
+    .footer-right {
+      text-align: right;
+      font-weight: 700;
+      color: #00646E;
+    }
+
+    /* PRINT RULES FOR FLIPPABLE A4 PDF */
+    @media print {
+      html, body {
+        background: #FFFFFF;
+        margin: 0;
+        padding: 0;
+      }
+
+      .a4-page {
+        margin: 0;
+        box-shadow: none;
+        width: 210mm;
+        height: 297mm;
+        padding: 12mm 14mm 10mm 14mm;
+        page-break-after: always;
+        page-break-inside: avoid;
+      }
+
+      .top-brand-strip, .product-title-banner, .protocol-table th, .spec-grid-table th {
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+      }
+
+      .info-card, .callout-banner, .badge-protocol {
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- ==========================================================================
+       PAGE 1: OVERVIEW & SYSTEM ARCHITECTURE
+       ========================================================================== -->
+  <div class="a4-page">
+    <div>
+      <div class="top-brand-strip"></div>
+
+      <!-- Header Brand Text & Logo -->
+      <div class="header-logo-row">
+        <div class="header-brand-title">TLMS<sup>®</sup> <span class="header-brand-sub">Tool Lifecycle Management System</span></div>
+        <img src="logo_rdl.png" alt="RDL Technologies Logo" class="logo-rdl" />
+      </div>
+
+      <!-- Title Banner -->
+      <div class="product-title-banner">
+        <div>
+          <h1>Tool Lifecycle Management System</h1>
+          <div class="subtitle">Enterprise Metrology, RFID Instrument Tracking &amp; Dynamic Calibration Gateway (V1.4.4)</div>
+        </div>
+        <div class="doc-badge">Datasheet / Overview</div>
+      </div>
+
+      <!-- Product Description & Core Executive Summary -->
+      <div class="grid-70-30">
+        <div>
+          <div class="section-header">1. Product Overview &amp; Executive Summary</div>
+          <p>
+            The <strong>Tool Lifecycle Management System (TLMS)</strong> is an enterprise-grade WPF desktop application (.NET 8.0 / VB.NET) developed by RDL Technologies specifically for industrial manufacturing facilities. Engineered for shop-floor precision, compliance, and asset tracking, TLMS manages the end-to-end lifecycle of measuring instruments (Vernier Calipers, Micrometers, Bore Gauges) and precision inspection gauges (Plug, Ring, Snap, and Height Master Gauges).
+          </p>
+          <p>
+            By combining a <strong>Dynamic Table Architecture (DTA)</strong> in MySQL with RFID hardware integration (Desktop USB Serial Readers &amp; WiFi Handheld Guns) and an embedded <strong>Kestrel REST API Server (Port 8080)</strong>, TLMS ensures zero tool misplacement, enforces 6-month cycle control, and automates 35+ precision calibration datasheets.
+          </p>
+        </div>
+
+        <div class="info-card">
+          <h3>Key System Metrics</h3>
+          <ul class="feature-list" style="margin-top: 4px;">
+            <li><strong>Metrology Forms:</strong> 35+ Calibration Worksheets</li>
+            <li><strong>Tracking Model:</strong> 6-Month Dual Cycle</li>
+            <li><strong>Architecture:</strong> WPF (.NET 8.0) + DTA Engine</li>
+            <li><strong>RFID Hardware:</strong> USB Reader &amp; WiFi Gun</li>
+            <li><strong>API Server:</strong> Embedded REST (Port 8080)</li>
+            <li><strong>Database:</strong> Central MySQL Server</li>
+          </ul>
+        </div>
+      </div>
+
+      <!-- Callout Banner on Page 1 -->
+      <div class="callout-banner" style="margin-bottom: 14px;">
+        <h4>Integrated Industrial Quality &amp; Asset Management</h4>
+        <p>TLMS bridges isolated shop-floor inspection tools with central database infrastructure, ensuring 100% calibration compliance, zero tool misplacement, and real-time RFID traceability across all plant departments.</p>
+      </div>
+
+      <!-- System Architecture Diagram Section -->
+      <div class="section-header">2. System Architecture &amp; Data Flow</div>
+      <div class="diagram-container" style="padding: 10px; margin-bottom: 0;">
+        <img src="honda_architecture.png" alt="Tool Lifecycle Management Architecture Diagram" style="max-height: 390px; width: 100%; object-fit: contain;" />
+        <div class="diagram-caption">Figure 1: Unified TLMS Architecture — Shop Floor Hardware Ingestion to Dynamic MySQL Database &amp; Kestrel REST API.</div>
+      </div>
+    </div>
+
+    <!-- Footer -->
+    <div class="page-footer">
+      <div class="footer-left">
+        <strong>Tool Lifecycle Management System (TLMS V1.4.4)</strong> • RDL Technologies Pvt. Ltd.
+      </div>
+      <div class="footer-right">
+        Page 1 of 4
+      </div>
+    </div>
+  </div>
+
+  <!-- ==========================================================================
+       PAGE 2: CORE CAPABILITIES & LIFECYCLE WORKFLOW
+       ========================================================================== -->
+  <div class="a4-page">
+    <div>
+      <div class="top-brand-strip"></div>
+
+      <!-- Header Brand Text & Logo -->
+      <div class="header-logo-row">
+        <div class="header-brand-title">TLMS<sup>®</sup> <span class="header-brand-sub">Tool Lifecycle Management System</span></div>
+        <img src="logo_rdl.png" alt="RDL Technologies Logo" class="logo-rdl" />
+      </div>
+
+      <!-- Section: Key Capabilities -->
+      <div class="section-header">3. Key Core Capabilities</div>
+      <div class="grid-3col" style="margin-bottom: 12px;">
+        <div class="info-card">
+          <h3>6-Month Dual Cycle Tracking</h3>
+          <p>Automates tool interchange across bi-annual cycles (Yellow Cycle: Jan–Jun; Green Cycle: Jul–Dec) with complete rollover tracking and WOP carry-forward logic.</p>
+        </div>
+
+        <div class="info-card">
+          <h3>35+ Metrology Worksheets</h3>
+          <p>Integrated calibration forms with 4-trial observation entry, automatically evaluating Mean, Measurement Error, and TMU (Total Measurement Uncertainty).</p>
+        </div>
+
+        <div class="info-card">
+          <h3>Dynamic Table Architecture</h3>
+          <p>Eliminates rigid schema limitations by auto-generating dedicated MySQL tables whenever a new Instrument or Gauge category is registered in Settings.</p>
+        </div>
+      </div>
+
+      <!-- Key Benefits Callout -->
+      <div class="callout-banner" style="margin-bottom: 12px;">
+        <h4>Industrial Metrology &amp; Quality Value Proposition</h4>
+        <p>TLMS guarantees 100% ISO/IATF compliance by preventing uncalibrated tool usage on manufacturing lines. Automated control number generation (`[Prefix]-[XXX]`) ensures instant item traceability across all plant departments.</p>
+      </div>
+
+      <!-- Workflow Diagram Section -->
+      <div class="section-header">4. Tool Interchange State Transition Matrix</div>
+      <div class="diagram-container" style="margin-bottom: 12px;">
+        <img src="honda_workflow.png" alt="Tool Interchange State Transition Workflow Diagram" style="max-height: 240px; width: 100%; object-fit: contain;" />
+        <div class="diagram-caption">Figure 2: Complete Tool Interchange Lifecycle — Pending to Issued, Received, WOP, Write-Off, and Reintroduction.</div>
+      </div>
+
+      <!-- Lifecycle Status Table -->
+      <table class="protocol-table">
+        <thead>
+          <tr>
+            <th style="width: 18%;">Lifecycle State</th>
+            <th style="width: 22%;">Trigger Action</th>
+            <th style="width: 20%;">Hardware / RFID Interaction</th>
+            <th style="width: 40%;">System Behavior &amp; Database Flow</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><span class="badge-protocol badge-blue">Pending</span></td>
+            <td>Cycle Initialization / Import</td>
+            <td>Bulk Excel Staging</td>
+            <td>Tool assigned to department list; awaiting shop-floor issue.</td>
+          </tr>
+          <tr>
+            <td><span class="badge-protocol badge-green">Issued / Received</span></td>
+            <td>Line Transfer / Return</td>
+            <td>USB Reader / WiFi Gun</td>
+            <td>Real-time status updated in `interchangeability` table.</td>
+          </tr>
+          <tr>
+            <td><span class="badge-protocol">WOP</span></td>
+            <td>Missing Tool Declaration</td>
+            <td>Scan Audit Verification</td>
+            <td>Tool flagged "Without Possession"; automatically rolled over to next cycle.</td>
+          </tr>
+          <tr>
+            <td><span class="badge-protocol">Write Off</span></td>
+            <td>Scrap / Damage Request</td>
+            <td>PDF Approval Verification</td>
+            <td>Record moved to `writeoff` table; requires mandatory PDF document upload.</td>
+          </tr>
+          <tr>
+            <td><span class="badge-protocol badge-blue">Re-introduction</span></td>
+            <td>Tool Found / Repaired</td>
+            <td>RFID Re-commissioning</td>
+            <td>Re-activates tool status; inserts audit record in `reintroduction` table.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- Footer -->
+    <div class="page-footer">
+      <div class="footer-left">
+        <strong>Tool Lifecycle Management System (TLMS V1.4.4)</strong> • RDL Technologies Pvt. Ltd.
+      </div>
+      <div class="footer-right">
+        Page 2 of 4
+      </div>
+    </div>
+  </div>
+
+  <!-- ==========================================================================
+       PAGE 3: SOFTWARE FEATURES & TECHNICAL SPECIFICATIONS MATRIX
+       ========================================================================== -->
+  <div class="a4-page">
+    <div>
+      <div class="top-brand-strip"></div>
+
+      <!-- Header Brand Text & Logo -->
+      <div class="header-logo-row">
+        <div class="header-brand-title">TLMS<sup>®</sup> <span class="header-brand-sub">Tool Lifecycle Management System</span></div>
+        <img src="logo_rdl.png" alt="RDL Technologies Logo" class="logo-rdl" />
+      </div>
+
+      <!-- Section: Detailed Features & Built-in Utilities -->
+      <div class="section-header">5. Software Features &amp; Integrated Modules</div>
+      <div class="grid-2col" style="margin-bottom: 14px;">
+        <div class="info-card">
+          <h3>RFID Hardware &amp; REST API Engine</h3>
+          <p>Integrates USB Serial communications (`CommManager.vb`) and an embedded Kestrel REST API (`RFIDApiServer.vb` on Port 8080) for instant EPC tag resolution via multi-table SQL UNION queries.</p>
+        </div>
+        <div class="info-card">
+          <h3>Calibration Master &amp; NG List Tracker</h3>
+          <p>Features a central calibration master cache (`CalibrationMasterCache.vb`) and an automated NG quarantine tracker to flag instruments failing calibration limits.</p>
+        </div>
+        <div class="info-card">
+          <h3>Auto Control Number Generator</h3>
+          <p>Auto-resolves prefix codes from `categorycontrol` and increments zero-padded numeric suffixes (`PS57-001` &rarr; `PS57-002`) based on database maximum index lookups.</p>
+        </div>
+        <div class="info-card">
+          <h3>EPPlus Excel Engine &amp; PDF Auditing</h3>
+          <p>Integrated EPPlus OpenXML library for scheduled spreadsheet reports, paired with PDF document linking for full write-off and reintroduction compliance history.</p>
+        </div>
+      </div>
+
+      <!-- Key Callout Banner on Page 3 -->
+      <div class="callout-banner" style="margin-bottom: 14px;">
+        <h4>Integrated Industry 4.0 Architecture</h4>
+        <p>TLMS seamlessly unifies shop-floor metrology instruments, RFID handheld scanners, and central MySQL databases into a single automated quality compliance engine.</p>
+      </div>
+
+      <!-- Technical Specifications Data Matrix -->
+      <div class="section-header">6. Technical Specifications Matrix</div>
+      <table class="spec-grid-table">
+        <thead>
+          <tr>
+            <th style="width: 30%;">Parameter</th>
+            <th>Technical Specification / Standard</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="spec-param">Operating System</td>
+            <td>Microsoft Windows 10 (32-bit / 64-bit), Windows 11, Windows Server 2016 / 2019 / 2022</td>
+          </tr>
+          <tr>
+            <td class="spec-param">Software Framework</td>
+            <td>Microsoft .NET 8.0 WPF Desktop Application (VB.NET / C# Interop)</td>
+          </tr>
+          <tr>
+            <td class="spec-param">Database System</td>
+            <td>MySQL Server 8.0+ Centralized Database (`MySQLClass.vb` Data Access Layer)</td>
+          </tr>
+          <tr>
+            <td class="spec-param">Embedded REST API</td>
+            <td>ASP.NET Core Kestrel Web Server running on Port 8080 for RFID Gun Push Data</td>
+          </tr>
+          <tr>
+            <td class="spec-param">RFID Hardware Drivers</td>
+            <td>USB Serial Readers (Hex protocol via `CommManager`), WiFi Handheld Guns (LLRP / MercuryAPI)</td>
+          </tr>
+          <tr>
+            <td class="spec-param">Dynamic Table Schema</td>
+            <td>Automatic per-type SQL table generation (`CREATE TABLE IF NOT EXISTS {tableName}`)</td>
+          </tr>
+          <tr>
+            <td class="spec-param">Cycle Management</td>
+            <td>Bi-annual Dual Cycle Engine: Yellow (Jan–Jun) &amp; Green (Jul–Dec) with automated history roll-over</td>
+          </tr>
+          <tr>
+            <td class="spec-param">Excel Export Engine</td>
+            <td>EPPlus OpenXML Spreadsheet Library (v7.2.2) for bulk import/export</td>
+          </tr>
+          <tr>
+            <td class="spec-param">Telemetry &amp; Cloud API</td>
+            <td>JSON REST Payloads over HTTP POST and MQTT Cloud Integration</td>
+          </tr>
+          <tr>
+            <td class="spec-param">Document Archiving</td>
+            <td>PDF Attachment binding for Write-Off (`writeoff`) and Reintroduction (`reintroduction`)</td>
+          </tr>
+          <tr>
+            <td class="spec-param">Quality Compliance</td>
+            <td>ISO 9001 / IATF 16949 Metrology Traceability with TMU Uncertainty Calculations</td>
+          </tr>
+          <tr>
+            <td class="spec-param">Security &amp; Auth</td>
+            <td>Role-based authentication (Admin / User) with dual PasswordBox visibility synchronization</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- Page 3 Footer -->
+    <div class="page-footer">
+      <div class="footer-left">
+        <strong>Tool Lifecycle Management System (TLMS V1.4.4)</strong> • RDL Technologies Pvt. Ltd.
+      </div>
+      <div class="footer-right">
+        Page 3 of 4
+      </div>
+    </div>
+  </div>
+
+  <!-- ==========================================================================
+       PAGE 4: APPLICATIONS, METROLOGY CATALOG & ORDERING INFORMATION
+       ========================================================================== -->
+  <div class="a4-page">
+    <div>
+      <div class="top-brand-strip"></div>
+
+      <!-- Header Brand Text & Logo -->
+      <div class="header-logo-row">
+        <div class="header-brand-title">TLMS<sup>®</sup> <span class="header-brand-sub">Tool Lifecycle Management System</span></div>
+        <img src="logo_rdl.png" alt="RDL Technologies Logo" class="logo-rdl" />
+      </div>
+
+      <!-- Metrology Worksheet Catalog -->
+      <div class="section-header">7. Precision Metrology Calibration Catalog (35+ Forms)</div>
+      <div class="grid-2col" style="margin-bottom: 14px;">
+        <div class="info-card">
+          <h3>Measuring Instruments (19 Datasheets)</h3>
+          <p style="font-size: 11px;">
+            • Vernier Calipers (300mm, 600mm, Low Force)<br />
+            • Depth Verniers &amp; Blade Micrometers (75mm)<br />
+            • Thread Pitch Micrometers (25, 50, 70, 100mm)<br />
+            • Point &amp; Inside Micrometers (25, 50mm)<br />
+            • Groove Micrometers (25, 50mm) &amp; Geartooth (50mm)<br />
+            • External (100mm) &amp; Disc Micrometers (75mm)<br />
+            • Bore Gauges &amp; Passameters (60mm)
+          </p>
+        </div>
+        <div class="info-card">
+          <h3>Precision Inspection Gauges (16 Datasheets)</h3>
+          <p style="font-size: 11px;">
+            • Height Gauges (600mm &amp; Special) &amp; Height Masters<br />
+            • Dial Gauges (100 div) &amp; Dial Test Indicators<br />
+            • Plain Plug &amp; Ring Gauges (Go / NoGo)<br />
+            • Snap Gauges &amp; Thread Ring / Plug Gauges<br />
+            • Taper Plug / Ring &amp; Spline Ring Gauges<br />
+            • Straight Plug &amp; Key Groove Gauges<br />
+            • Feeler Gauges, Radius &amp; Thread Pitch Gauges
+          </p>
+        </div>
+      </div>
+
+      <!-- Callout Banner: Deployment Advantages -->
+      <div class="callout-banner" style="margin-bottom: 14px;">
+        <h4>Key Deployment Advantages for Manufacturing Plants</h4>
+        <p><strong>Zero Tool Misplacement:</strong> Instant RFID scanning and status tracking across all plant departments.<br />
+        <strong>100% Audit Compliance:</strong> Full historical traceability with linked PDF write-off certificates and calibration logs.<br />
+        <strong>Metrology Accuracy:</strong> Automatic Mean, Error, and TMU calculations eliminate human data entry errors.</p>
+      </div>
+
+      <!-- Ordering & Contact Banner -->
+      <div class="section-header">8. Software Licensing &amp; Technical Support Contact</div>
+      <div style="border: 1px solid #00646E; background: #F0FDF4; padding: 14px 18px; border-radius: 2px; margin-bottom: 14px;">
+        <div class="grid-2col" style="margin-bottom: 0;">
+          <div>
+            <h4 style="color: #003366; font-weight: 700; margin-bottom: 6px; font-size: 12.5px;">TLMS Software Licensing</h4>
+            <p style="font-size: 11.2px; margin-bottom: 0; text-align: left;">
+              Part Number: <strong>RDL-TLMS-V1.4.4</strong><br />
+              Includes 35+ Metrology Engines, RFID Scanner Integration, Kestrel REST API, Dynamic Table Architecture, and 1-Year Technical Support.
+            </p>
+          </div>
+          <div style="border-left: 1px solid #CBD5E1; padding-left: 18px;">
+            <h4 style="color: #003366; font-weight: 700; margin-bottom: 6px; font-size: 12.5px;">Technical Sales &amp; Support</h4>
+            <p style="font-size: 11.2px; margin-bottom: 0; text-align: left;">
+              <strong>RDL Technologies Pvt. Ltd.</strong><br />
+              Web: <a href="https://www.rdltech.in" target="_blank" style="color: #00646E; text-decoration: none; font-weight: 700;">www.rdltech.in</a><br />
+              Phone: +91 80884 23348 | Email: info@rdltech.in
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Page 4 Footer -->
+    <div class="page-footer">
+      <div class="footer-left">
+        © 2026 RDL Technologies Pvt. Ltd. All rights reserved. Tool Lifecycle Management System (TLMS®).
+      </div>
+      <div class="footer-right">
+        Page 4 of 4
+      </div>
+    </div>
+  </div>
+
+</body>
+</html>

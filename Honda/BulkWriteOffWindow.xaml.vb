@@ -128,7 +128,14 @@ Public Class BulkWriteOffWindow
             Return
         End If
 
-        ' 2. Check Interchangeability (Current Cycle)
+        ' 2. Check if control number is written off
+        If _mySql.IsControlNoInWriteOff(searchKey) Then
+            TxtItemMeta.Text = $"Control No '{searchKey}' is in write off."
+            TxtItemMeta.Foreground = Brushes.Red
+            Return
+        End If
+
+        ' 3. Check Interchangeability (Current Cycle)
         If _recordsMap.ContainsKey(searchKey) Then
             _currentlySearchedItem = _recordsMap(searchKey)
             Dim status = _currentlySearchedItem.FullRow("Status").ToString()
@@ -138,12 +145,12 @@ Public Class BulkWriteOffWindow
             Return
         End If
 
-        ' 3. Check Master Tables if not in interchange
+        ' 4. Check Master Tables if not in interchange
         Try
             Dim masterItem = SearchMasterTables(searchKey)
             If masterItem IsNot Nothing Then
-                If masterItem.FullRow IsNot Nothing AndAlso masterRowHasStatus(masterItem.FullRow, "Write off") Then
-                    TxtItemMeta.Text = "Item is already marked as 'Write off' in Master List."
+                If masterItem.FullRow IsNot Nothing AndAlso (masterRowHasStatus(masterItem.FullRow, "Write off") OrElse masterRowHasStatus(masterItem.FullRow, "WrittenOff") OrElse masterRowHasStatus(masterItem.FullRow, "In-Active")) Then
+                    TxtItemMeta.Text = $"Control No '{searchKey}' is in write off."
                     TxtItemMeta.Foreground = Brushes.Red
                 Else
                     _currentlySearchedItem = masterItem
@@ -162,8 +169,11 @@ Public Class BulkWriteOffWindow
     End Sub
 
     Private Function masterRowHasStatus(row As DataRow, targetStatus As String) As Boolean
-        If row.Table.Columns.Contains("Status") Then
-            Return row("Status").ToString().Equals(targetStatus, StringComparison.OrdinalIgnoreCase)
+        If row.Table.Columns.Contains("Status") AndAlso row("Status").ToString().Equals(targetStatus, StringComparison.OrdinalIgnoreCase) Then
+            Return True
+        End If
+        If row.Table.Columns.Contains("InstrumentStatus") AndAlso row("InstrumentStatus").ToString().Equals(targetStatus, StringComparison.OrdinalIgnoreCase) Then
+            Return True
         End If
         Return False
     End Function

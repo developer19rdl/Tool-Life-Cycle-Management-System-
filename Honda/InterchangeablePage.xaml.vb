@@ -215,7 +215,8 @@ Class InterchangeablePage
             LoadHistoryData()
         ElseIf clickedButton Is BtnCycleDashboard Then
             CycleDashboardTabView.Visibility = Visibility.Visible
-            LoadDashboardCycles()
+            Dim activeCycle = GetCurrentCycleName()
+            LoadDashboardCycles(activeCycle)
             LoadDashboardData()
         End If
 
@@ -856,6 +857,7 @@ Class InterchangeablePage
                 _mySql.ExecuteNonQuery("DELETE FROM issue WHERE CycleName = @cycle", New MySql.Data.MySqlClient.MySqlParameter("@cycle", cycleName))
                 _mySql.ExecuteNonQuery("DELETE FROM receive WHERE CycleName = @cycle", New MySql.Data.MySqlClient.MySqlParameter("@cycle", cycleName))
                 _mySql.ExecuteNonQuery("DELETE FROM interchange_history WHERE CycleName = @cycle", New MySql.Data.MySqlClient.MySqlParameter("@cycle", cycleName))
+                _mySql.ExecuteNonQuery("DELETE FROM inventory_audit_scans WHERE CycleName = @cycle", New MySql.Data.MySqlClient.MySqlParameter("@cycle", cycleName))
 
                 ' 4. Calibration data for this cycle
                 _mySql.WipeCalibrationDataByCycle(cycleName)
@@ -912,6 +914,7 @@ Class InterchangeablePage
                 _mySql.ExecuteNonQuery("TRUNCATE TABLE issue")
                 _mySql.ExecuteNonQuery("TRUNCATE TABLE receive")
                 _mySql.ExecuteNonQuery("TRUNCATE TABLE interchange_history")
+                _mySql.ExecuteNonQuery("TRUNCATE TABLE inventory_audit_scans")
 
                 ' 2. Calibration Reset
                 _mySql.WipeCalibrationData()
@@ -1108,6 +1111,14 @@ Class InterchangeablePage
     End Sub
 
     Private Sub ComboCycle_SelectionChanged(sender As Object, e As SelectionChangedEventArgs)
+        If ComboCycle.SelectedItem IsNot Nothing AndAlso ComboDashboardCycle IsNot Nothing Then
+            Dim sel = ComboCycle.SelectedItem.ToString()
+            If ComboDashboardCycle.Items.Contains(sel) AndAlso (ComboDashboardCycle.SelectedItem Is Nothing OrElse ComboDashboardCycle.SelectedItem.ToString() <> sel) Then
+                RemoveHandler ComboDashboardCycle.SelectionChanged, AddressOf ComboDashboardCycle_SelectionChanged
+                ComboDashboardCycle.SelectedItem = sel
+                AddHandler ComboDashboardCycle.SelectionChanged, AddressOf ComboDashboardCycle_SelectionChanged
+            End If
+        End If
         LoadInterchangeData()
         EvaluateActionButtons()
     End Sub
@@ -1409,7 +1420,7 @@ Class InterchangeablePage
         Return d1 < d2
     End Function
 
-    Private Sub BtnNextCycle_Click(sender As Object, e As RoutedEventArgs)
+    Private Async Sub BtnNextCycle_Click(sender As Object, e As RoutedEventArgs)
         Dim activeCycle = GetCurrentCycleName()
         Dim nextCycle = GetNextCycleName(activeCycle)
 
@@ -1420,8 +1431,29 @@ Class InterchangeablePage
                                    "Issued/Received items will reset to Pending.", "Start Next Cycle", MessageBoxButton.YesNo, MessageBoxImage.Warning)
 
         If result = MessageBoxResult.Yes Then
+            BtnNextCycle.IsEnabled = False
+            MainProgressBar.Visibility = Visibility.Visible
+            MainProgressBar.IsIndeterminate = True
+            Mouse.OverrideCursor = Cursors.Wait
+
             Dim currentUser = Application.Current.Properties("Username")?.ToString()
-            If CycleManager.PerformRollover(activeCycle, nextCycle, _mySql, currentUser) Then
+            Dim success As Boolean = False
+
+            Try
+                success = Await Task.Run(Function()
+                                             Return CycleManager.PerformRollover(activeCycle, nextCycle, _mySql, currentUser)
+                                         End Function)
+            Catch ex As Exception
+                success = False
+                Console.WriteLine("Rollover Error: " & ex.Message)
+            Finally
+                MainProgressBar.Visibility = Visibility.Collapsed
+                MainProgressBar.IsIndeterminate = False
+                Mouse.OverrideCursor = Nothing
+                BtnNextCycle.IsEnabled = True
+            End Try
+
+            If success Then
                 MessageBox.Show($"Cycle transitioned to {nextCycle} successfully.", "Success", MessageBoxButton.OK, MessageBoxImage.Information)
                 InitializeInterchangeUI(nextCycle)
             Else
@@ -2812,22 +2844,58 @@ Class InterchangeablePage
     End Sub
     ' --- Dashboard Data Logic ---
 
-    Private Sub LoadDashboardCycles()
+    Private Sub LoadDashboardCycles(Optional activeCycle As String = "")
+        RemoveHandler ComboDashboardCycle.SelectionChanged, AddressOf ComboDashboardCycle_SelectionChanged
         Try
-            Dim dt = _mySql.ReadDatatable("SELECT DISTINCT CycleName FROM interchangeability ORDER BY CycleName DESC")
+            If String.IsNullOrEmpty(activeCycle) Then activeCycle = GetCurrentCycleName()
             ComboDashboardCycle.Items.Clear()
-            For Each row As DataRow In dt.Rows
-                ComboDashboardCycle.Items.Add(row("CycleName").ToString())
+
+            Dim cycleList As New List(Of String)()
+            If Not String.IsNullOrEmpty(activeCycle) Then cycleList.Add(activeCycle)
+
+            ' Fetch historical cycles from DB
+            Try
+                Dim dt = _mySql.ReadDatatable("SELECT DISTINCT CycleName FROM interchangeability")
+                For Each row As DataRow In dt.Rows
+                    Dim cName = row("CycleName").ToString()
+                    If Not cycleList.Contains(cName) Then
+                        cycleList.Add(cName)
+                    End If
+                Next
+            Catch ex As Exception
+            End Try
+
+            ' Sort Chronologically Latest First
+            cycleList.Sort(Function(a, b) ParseCycleForSort(b).CompareTo(ParseCycleForSort(a)))
+
+            For Each c In cycleList
+                ComboDashboardCycle.Items.Add(c)
             Next
-            If ComboDashboardCycle.Items.Count > 0 Then
+
+            ' Sync selection with ComboCycle if selected, otherwise select first item (latest)
+            If ComboCycle.SelectedItem IsNot Nothing AndAlso ComboDashboardCycle.Items.Contains(ComboCycle.SelectedItem.ToString()) Then
+                ComboDashboardCycle.SelectedItem = ComboCycle.SelectedItem.ToString()
+            ElseIf ComboDashboardCycle.Items.Count > 0 Then
                 ComboDashboardCycle.SelectedIndex = 0
             End If
         Catch ex As Exception
             MessageBox.Show("Error loading dashboard cycles: " & ex.Message, "Error", MessageBoxButton.OK, MessageBoxImage.Error)
+        Finally
+            AddHandler ComboDashboardCycle.SelectionChanged, AddressOf ComboDashboardCycle_SelectionChanged
         End Try
     End Sub
 
     Private Sub ComboDashboardCycle_SelectionChanged(sender As Object, e As SelectionChangedEventArgs)
+        If ComboDashboardCycle.SelectedItem IsNot Nothing AndAlso ComboCycle IsNot Nothing Then
+            Dim sel = ComboDashboardCycle.SelectedItem.ToString()
+            If ComboCycle.Items.Contains(sel) AndAlso (ComboCycle.SelectedItem Is Nothing OrElse ComboCycle.SelectedItem.ToString() <> sel) Then
+                RemoveHandler ComboCycle.SelectionChanged, AddressOf ComboCycle_SelectionChanged
+                ComboCycle.SelectedItem = sel
+                AddHandler ComboCycle.SelectionChanged, AddressOf ComboCycle_SelectionChanged
+                LoadInterchangeData()
+                EvaluateActionButtons()
+            End If
+        End If
         LoadDashboardData()
     End Sub
 

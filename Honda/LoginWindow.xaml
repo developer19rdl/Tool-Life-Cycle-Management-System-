@@ -5,7 +5,8 @@
         WindowStartupLocation="CenterScreen"
         WindowStyle="None"
         AllowsTransparency="True"
-        Background="Transparent">
+        Background="Transparent"
+        FocusManager.FocusedElement="{Binding ElementName=TxtUsername}">
     
     <Border Background="White" CornerRadius="20" BorderBrush="#E2E8F0" BorderThickness="1">
         <Border.Effect>
@@ -50,7 +51,7 @@
                 
                 <TextBlock x:Name="LblError" Foreground="#EF4444" FontSize="12" HorizontalAlignment="Center" Margin="0,15,0,0" Visibility="Collapsed"/>
 
-                <Button Content="Login" Click="BtnLogin_Click" Margin="0,30,0,0" Height="45" Background="#3B82F6" Foreground="White" BorderThickness="0" Cursor="Hand">
+                <Button Content="Login" Click="BtnLogin_Click" IsDefault="True" Margin="0,30,0,0" Height="45" Background="#3B82F6" Foreground="White" BorderThickness="0" Cursor="Hand">
                     <Button.Resources>
                         <Style TargetType="Border">
                             <Setter Property="CornerRadius" Value="8"/>
@@ -60,7 +61,7 @@
             </StackPanel>
 
             <!-- Footer -->
-            <Button Grid.Row="2" Content="Close Application" Click="BtnClose_Click" Background="Transparent" Foreground="#64748B" BorderThickness="0" Cursor="Hand" FontSize="12"/>
+            <Button Grid.Row="2" Content="Close Application" Click="BtnClose_Click" IsCancel="True" Background="Transparent" Foreground="#64748B" BorderThickness="0" Cursor="Hand" FontSize="12"/>
         </Grid>
     </Border>
 </Window>

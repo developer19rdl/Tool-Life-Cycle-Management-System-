@@ -1370,9 +1370,7 @@ Public Class MySQLClass
                     End If
                 End Using
 
-                If String.IsNullOrEmpty(rfid) Then
-                    Return "RFID not linked"
-                End If
+
 
                 ' Insert into spare_instruments
                 Dim insertQuery As String = "INSERT INTO spare_instruments (ControlNo, RFIDTag, ItemType, ItemName, AddedDate) VALUES (@ctrl, @rfid, @type, @name, @date) ON DUPLICATE KEY UPDATE RFIDTag=@rfid, ItemType=@type, ItemName=@name, AddedDate=@date"
@@ -1659,6 +1657,45 @@ Public Class MySQLClass
         End Try
         Return False
     End Function
+
+    Public Function IsControlNoInWriteOff(controlNo As String) As Boolean
+        Try
+            If String.IsNullOrWhiteSpace(controlNo) Then Return False
+            If MySQLDBConnect() = 1 Then
+                ' 1. Check writeoff table
+                Dim query As String = "SELECT COUNT(*) FROM writeoff WHERE ControlNo = @ctrl"
+                Using cmd As New MySqlCommand(query, _con)
+                    cmd.Parameters.AddWithValue("@ctrl", controlNo)
+                    Dim woCount As Integer = Convert.ToInt32(cmd.ExecuteScalar())
+                    If woCount > 0 Then
+                        ' Check if reintroduction happened after the writeoff
+                        Dim reintroQuery As String = "SELECT COUNT(*) FROM reintroduction WHERE ControlNo = @ctrl AND ID > IFNULL((SELECT MAX(ID) FROM writeoff WHERE ControlNo = @ctrl), 0)"
+                        Using reCmd As New MySqlCommand(reintroQuery, _con)
+                            reCmd.Parameters.AddWithValue("@ctrl", controlNo)
+                            Dim reCount As Integer = Convert.ToInt32(reCmd.ExecuteScalar())
+                            If reCount = 0 Then
+                                Return True ' Currently written off
+                            End If
+                        End Using
+                    End If
+                End Using
+
+                ' 2. Check interchangeability table status
+                Dim interQuery As String = "SELECT COUNT(*) FROM interchangeability WHERE ControlNo = @ctrl AND (LOWER(Status) = 'write off' OR LOWER(Status) = 'writtenoff')"
+                Using interCmd As New MySqlCommand(interQuery, _con)
+                    interCmd.Parameters.AddWithValue("@ctrl", controlNo)
+                    Dim interCount As Integer = Convert.ToInt32(interCmd.ExecuteScalar())
+                    If interCount > 0 Then
+                        Return True
+                    End If
+                End Using
+            End If
+        Catch ex As Exception
+            Console.WriteLine("IsControlNoInWriteOff Error: " & ex.Message)
+        End Try
+        Return False
+    End Function
+
 
     Public Function InsertReintroduction(ByVal reintroductionDate As DateTime, ByVal type As String, ByVal instrumentName As String, ByVal controlNo As String, ByVal quantity As String, ByVal line As String, ByVal section As String, ByVal color As String, ByVal reason As String, ByVal writeOffNo As String, ByVal reintroductionNo As String, ByVal foundDate As DateTime, ByVal missingDate As DateTime, ByVal userDeclaration As String, ByVal interStatus As String, ByVal interComent As String, ByVal interUpdated As String, ByVal calibrationResult As String, ByVal raisedBy As String, ByVal remarks As String, ByVal documentPath As String, Optional cycleName As String = "") As Boolean
         Try
@@ -2492,6 +2529,36 @@ Public Class MySQLClass
                 Using cmd As New MySqlCommand(createExclusionsSql, _con)
                     cmd.ExecuteNonQuery()
                 End Using
+
+                ' inventory_audit_scans
+                Try
+                    Dim createAuditScansSql As String = "CREATE TABLE IF NOT EXISTS inventory_audit_scans (" &
+                        "id INT AUTO_INCREMENT PRIMARY KEY, " &
+                        "ControlNo VARCHAR(100) NOT NULL, " &
+                        "CycleName VARCHAR(100) NOT NULL, " &
+                        "MonthYear VARCHAR(50) NOT NULL, " &
+                        "Status VARCHAR(50) NOT NULL, " &
+                        "ScannedDate DATETIME DEFAULT CURRENT_TIMESTAMP, " &
+                        "ScannedBy VARCHAR(100), " &
+                        "RFIDTag VARCHAR(255), " &
+                        "INDEX idx_ctrl_cycle_month (ControlNo, CycleName, MonthYear)" &
+                        ")"
+                    Using cmd As New MySqlCommand(createAuditScansSql, _con)
+                        cmd.ExecuteNonQuery()
+                    End Using
+
+                    ' Drop unique constraint if present to allow multiple historical scans in same month
+                    Try
+                        Dim dropUkSql As String = "ALTER TABLE inventory_audit_scans DROP INDEX uk_ctrl_cycle_month"
+                        Using cmd As New MySqlCommand(dropUkSql, _con)
+                            cmd.ExecuteNonQuery()
+                        End Using
+                    Catch exDrop As Exception
+                        ' Index may not exist or already dropped
+                    End Try
+                Catch exAudit As Exception
+                    Console.WriteLine("Migration Error (inventory_audit_scans): " & exAudit.Message)
+                End Try
 
                 ' Update form name in calibration_template and calibrationmapping tables
                 Try
@@ -4775,11 +4842,12 @@ Public Class MySQLClass
                     adapter.Fill(dt)
 
                     If dt.Rows.Count > 0 Then
-                        Console.WriteLine($"Found {dt.Rows.Count} stale RFIDs from cycle {prevCycle}. Clearing now...")
+                        Console.WriteLine($"Found {dt.Rows.Count} stale RFIDs from cycle {prevCycle}. Clearing in bulk now...")
+                        Dim ctrlList As New List(Of String)()
                         For Each row As DataRow In dt.Rows
-                            Dim ctrl = row("ControlNo").ToString()
-                            ClearRFIDTag(ctrl)
+                            ctrlList.Add(row("ControlNo").ToString())
                         Next
+                        ClearRFIDTagsBulk(ctrlList)
                     End If
                 End Using
 
@@ -4797,10 +4865,12 @@ Public Class MySQLClass
                     adapter2.Fill(dt2)
 
                     If dt2.Rows.Count > 0 Then
-                        Console.WriteLine($"Found {dt2.Rows.Count} items already terminal in current cycle {currentCycle}. Clearing RFIDs now...")
+                        Console.WriteLine($"Found {dt2.Rows.Count} items already terminal in current cycle {currentCycle}. Clearing RFIDs in bulk now...")
+                        Dim ctrlList2 As New List(Of String)()
                         For Each row As DataRow In dt2.Rows
-                            ClearRFIDTag(row("ControlNo").ToString())
+                            ctrlList2.Add(row("ControlNo").ToString())
                         Next
+                        ClearRFIDTagsBulk(ctrlList2)
                     End If
                 End Using
             End If
@@ -5125,47 +5195,60 @@ Public Class MySQLClass
         End Try
         Return ""
     End Function
-    Public Function ClearRFIDTag(controlNo As String) As Boolean
+    Public Function ClearRFIDTagsBulk(controlNos As List(Of String)) As Boolean
+        If controlNos Is Nothing OrElse controlNos.Count = 0 Then Return True
         Try
             If MySQLDBConnect() = 1 Then
-                ' 1. Clear from interchangeability (All Cycles)
-                Dim query As String = "UPDATE interchangeability SET RFID_tag = NULL WHERE ControlNo = @ctrl"
-                Using cmd As New MySqlCommand(query, _con)
-                    cmd.Parameters.AddWithValue("@ctrl", controlNo)
-                    cmd.ExecuteNonQuery()
-                End Using
+                Dim validCtrls = controlNos.Where(Function(c) Not String.IsNullOrWhiteSpace(c)).Distinct().ToList()
+                If validCtrls.Count = 0 Then Return True
 
-                ' 2. Clear from receive table logs
-                Try
-                    Dim clearRecSql = "UPDATE `receive` SET RFID_tag = NULL WHERE ControlNo = @ctrl"
-                    Using cmdRec As New MySqlCommand(clearRecSql, _con)
-                        cmdRec.Parameters.AddWithValue("@ctrl", controlNo)
-                        cmdRec.ExecuteNonQuery()
-                    End Using
-                Catch exRec As Exception
-                    Console.WriteLine("ClearRFIDTag Receive Error: " & exRec.Message)
-                End Try
-
-                ' 3. Clear from all type-specific tables
                 Dim typeTables = GetAllTypeTables()
-                For Each tbl In typeTables
+                Const batchSize As Integer = 500
+
+                For i As Integer = 0 To validCtrls.Count - 1 Step batchSize
+                    Dim batch = validCtrls.Skip(i).Take(batchSize).ToList()
+                    Dim inClause = String.Join(",", batch.Select(Function(c) $"'{c.Replace("'", "''")}'"))
+
+                    ' 1. Clear from interchangeability (All Cycles)
+                    Dim query As String = $"UPDATE interchangeability SET RFID_tag = NULL WHERE ControlNo IN ({inClause})"
+                    Using cmd As New MySqlCommand(query, _con)
+                        cmd.ExecuteNonQuery()
+                    End Using
+
+                    ' 2. Clear from receive table logs
                     Try
-                        Dim clearSql = $"UPDATE `{tbl}` SET RFID_tag = NULL WHERE ControlNo = @ctrl"
-                        Using cmd2 As New MySqlCommand(clearSql, _con)
-                            cmd2.Parameters.AddWithValue("@ctrl", controlNo)
-                            cmd2.ExecuteNonQuery()
+                        Dim clearRecSql = $"UPDATE `receive` SET RFID_tag = NULL WHERE ControlNo IN ({inClause})"
+                        Using cmdRec As New MySqlCommand(clearRecSql, _con)
+                            cmdRec.ExecuteNonQuery()
                         End Using
-                    Catch exTbl As Exception
-                        ' Individual table fail shouldn't block others
-                        Console.WriteLine($"ClearRFIDTag Table Error ({tbl}): " & exTbl.Message)
+                    Catch exRec As Exception
+                        Console.WriteLine("ClearRFIDTagsBulk Receive Error: " & exRec.Message)
                     End Try
+
+                    ' 3. Clear from all type-specific tables
+                    For Each tbl In typeTables
+                        Try
+                            Dim clearSql = $"UPDATE `{tbl}` SET RFID_tag = NULL WHERE ControlNo IN ({inClause})"
+                            Using cmd2 As New MySqlCommand(clearSql, _con)
+                                cmd2.ExecuteNonQuery()
+                            End Using
+                        Catch exTbl As Exception
+                            ' Individual table fail shouldn't block others
+                            Console.WriteLine($"ClearRFIDTagsBulk Table Error ({tbl}): " & exTbl.Message)
+                        End Try
+                    Next
                 Next
                 Return True
             End If
         Catch ex As Exception
-            Console.WriteLine("ClearRFIDTag Error: " & ex.Message)
+            Console.WriteLine("ClearRFIDTagsBulk Error: " & ex.Message)
         End Try
         Return False
+    End Function
+
+    Public Function ClearRFIDTag(controlNo As String) As Boolean
+        If String.IsNullOrWhiteSpace(controlNo) Then Return False
+        Return ClearRFIDTagsBulk(New List(Of String) From {controlNo})
     End Function
 
     ''' <summary>
@@ -5272,6 +5355,16 @@ Public Class MySQLClass
                         Return dt2.Rows(0)("ControlNo").ToString()
                     End If
                 Next
+
+                ' 3. Check spare_instruments table
+                Dim q3 = $"SELECT ControlNo FROM spare_instruments WHERE UPPER(REPLACE(RFIDTag, ' ', '')) = '{cleanRfid.Replace("'", "''")}'"
+                If Not String.IsNullOrEmpty(excludeControlNo) Then
+                    q3 &= $" AND ControlNo != '{excludeControlNo.Replace("'", "''")}'"
+                End If
+                Dim dt3 = ReadDatatable(q3)
+                If dt3.Rows.Count > 0 Then
+                    Return dt3.Rows(0)("ControlNo").ToString()
+                End If
             End If
         Catch ex As Exception
             Console.WriteLine("CheckRFIDExists Error: " & ex.Message)
@@ -13518,6 +13611,89 @@ Public Class MySQLClass
             Console.WriteLine("ExecuteSqlScript Error: " & ex.Message)
         End Try
         Return False
+    End Function
+
+    Public Function UpsertInventoryAuditScan(controlNo As String, cycleName As String, monthYear As String, status As String, rfidTag As String, scannedBy As String) As Boolean
+        SyncLock _dbLock
+            Try
+                MySQLDBConnect()
+                Dim query As String = "INSERT INTO inventory_audit_scans (ControlNo, CycleName, MonthYear, Status, ScannedDate, ScannedBy, RFIDTag) " &
+                                     "VALUES (@ctrl, @cycle, @month, @status, NOW(), @by, @rfid)"
+                Using cmd As New MySqlCommand(query, _con)
+                    cmd.Parameters.AddWithValue("@ctrl", controlNo)
+                    cmd.Parameters.AddWithValue("@cycle", cycleName)
+                    cmd.Parameters.AddWithValue("@month", monthYear)
+                    cmd.Parameters.AddWithValue("@status", status)
+                    cmd.Parameters.AddWithValue("@by", If(String.IsNullOrEmpty(scannedBy), "System", scannedBy))
+                    cmd.Parameters.AddWithValue("@rfid", If(String.IsNullOrEmpty(rfidTag), DBNull.Value, rfidTag))
+                    cmd.ExecuteNonQuery()
+                End Using
+                Return True
+            Catch ex As Exception
+                Console.WriteLine("UpsertInventoryAuditScan Error: " & ex.Message)
+                Return False
+            Finally
+                If _con IsNot Nothing AndAlso _con.State = ConnectionState.Open Then _con.Close()
+            End Try
+        End SyncLock
+    End Function
+
+    Public Function BatchInsertInventoryAuditScans(controlNos As List(Of String), cycleName As String, monthYear As String, status As String, scannedBy As String) As Boolean
+        If controlNos Is Nothing OrElse controlNos.Count = 0 Then Return True
+        SyncLock _dbLock
+            Try
+                MySQLDBConnect()
+                Dim userVal = If(String.IsNullOrEmpty(scannedBy), "System", scannedBy).Replace("'", "''")
+                Dim cycleVal = cycleName.Replace("'", "''")
+                Dim monthVal = monthYear.Replace("'", "''")
+                Dim statusVal = status.Replace("'", "''")
+
+                For i As Integer = 0 To controlNos.Count - 1 Step 200
+                    Dim chunk = controlNos.Skip(i).Take(200).ToList()
+                    Dim valuesList As New List(Of String)()
+                    For Each ctrl In chunk
+                        Dim ctrlClean = ctrl.Replace("'", "''")
+                        valuesList.Add($"('{ctrlClean}', '{cycleVal}', '{monthVal}', '{statusVal}', NOW(), '{userVal}', NULL)")
+                    Next
+
+                    Dim query As String = "INSERT INTO inventory_audit_scans (ControlNo, CycleName, MonthYear, Status, ScannedDate, ScannedBy, RFIDTag) VALUES " &
+                                         String.Join(",", valuesList)
+
+                    Using cmd As New MySqlCommand(query, _con)
+                        cmd.ExecuteNonQuery()
+                    End Using
+                Next
+                Return True
+            Catch ex As Exception
+                Console.WriteLine("BatchInsertInventoryAuditScans Error: " & ex.Message)
+                Return False
+            Finally
+                If _con IsNot Nothing AndAlso _con.State = ConnectionState.Open Then _con.Close()
+            End Try
+        End SyncLock
+    End Function
+
+    Public Function GetInventoryAuditScanStatus(controlNo As String, cycleName As String, monthYear As String) As String
+        SyncLock _dbLock
+            Try
+                MySQLDBConnect()
+                Dim query As String = "SELECT Status FROM inventory_audit_scans WHERE ControlNo = @ctrl AND CycleName = @cycle AND MonthYear = @month ORDER BY id DESC LIMIT 1"
+                Using cmd As New MySqlCommand(query, _con)
+                    cmd.Parameters.AddWithValue("@ctrl", controlNo)
+                    cmd.Parameters.AddWithValue("@cycle", cycleName)
+                    cmd.Parameters.AddWithValue("@month", monthYear)
+                    Dim res = cmd.ExecuteScalar()
+                    If res IsNot Nothing AndAlso Not IsDBNull(res) Then
+                        Return res.ToString()
+                    End If
+                End Using
+            Catch ex As Exception
+                Console.WriteLine("GetInventoryAuditScanStatus Error: " & ex.Message)
+            Finally
+                If _con IsNot Nothing AndAlso _con.State = ConnectionState.Open Then _con.Close()
+            End Try
+        End SyncLock
+        Return "-"
     End Function
 
 End Class
