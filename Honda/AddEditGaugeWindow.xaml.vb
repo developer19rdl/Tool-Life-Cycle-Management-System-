@@ -89,7 +89,7 @@ Public Class AddEditGaugeWindow
     End Sub
 
     Private Sub ResolveCategoryAndControlNo()
-        If _isLoading Then Return
+        If _isLoading OrElse IsEditMode Then Return
         If String.IsNullOrWhiteSpace(TxtName.Text) Then
             _currentCategory = ""
             TxtControlNo.Clear()
@@ -275,6 +275,14 @@ Public Class AddEditGaugeWindow
         Dim customDate As Date? = DatePickerDate.SelectedDate
 
         If IsEditMode Then
+            If Not String.IsNullOrEmpty(sizeVal) Then
+                If ComboSize.Visibility = Visibility.Visible Then
+                    Dim groupCode = _mySql.GetGaugeGroupCodeBySize(sizeVal, TxtName.Text.Trim())
+                    If Not String.IsNullOrEmpty(groupCode) Then
+                        _currentCategory = groupCode
+                    End If
+                End If
+            End If
             success = _mySql.Updategauge(_tableName, RecordID, TxtName.Text, TxtDescription.Text, TxtControlNo.Text, colorText, TxtDrgNo.Text, TxtMaker.Text, TxtModel.Text, TxtLine.Text, sizeVal, TxtTol.Text, TxtTol2.Text, TxtTol3.Text, TxtSection.Text, locationVal, dateAdditionStr, TxtRequestNo.Text, TxtRemark.Text, _currentCategory, TxtRFID.Text, _uploadedDocPath, 0, customDate)
         Else
             ' Check for duplicate RFID if provided

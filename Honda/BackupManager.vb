@@ -289,6 +289,9 @@ Public Class BackupManager
                                                                              Dim overallPct = 30.0 + (pct / 100.0) * 50.0
                                                                              Report(msg, overallPct, logToConsole:=False)
                                                                          End Sub)
+                                       If dbOk Then
+                                           mysql.SyncMasterStatusesFromWriteoff()
+                                       End If
                                    Catch ex As Exception
                                        Report("⚠️  DB error: " & ex.Message, 80)
                                    End Try

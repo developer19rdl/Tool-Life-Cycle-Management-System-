@@ -200,17 +200,23 @@ Public Class VernierCaliper300
         End Try
     End Sub
 
-    Private Sub EnableNextRange(currentNominal As Decimal, isExternal As Boolean)
+    Private Function GetMaxRangeFromSize(sizeStr As String) As Integer
         Dim maxRange As Integer = 300
-        Dim sizeStr = TextBox21.Text
-        If Not String.IsNullOrEmpty(sizeStr) AndAlso sizeStr.Contains("-") Then
-            Dim parts = sizeStr.Split("-"c)
-            If parts.Length > 1 Then
-                Dim secondPart = parts(1).Replace("mm", "").Trim()
-                Integer.TryParse(secondPart, maxRange)
-            End If
+        If Not String.IsNullOrEmpty(sizeStr) Then
+            Try
+                Dim matches = System.Text.RegularExpressions.Regex.Matches(sizeStr, "\d+")
+                If matches.Count > 0 Then
+                    Integer.TryParse(matches(matches.Count - 1).Value, maxRange)
+                End If
+            Catch
+                ' Fallback
+            End Try
         End If
+        Return maxRange
+    End Function
 
+    Private Sub EnableNextRange(currentNominal As Decimal, isExternal As Boolean)
+        Dim maxRange As Integer = GetMaxRangeFromSize(TextBox21.Text)
         Dim nominalIdx = Array.IndexOf(nominalRanges, currentNominal)
 
         If isExternal Then
@@ -257,37 +263,27 @@ Public Class VernierCaliper300
                 tb.IsEnabled = False
                 tb.Background = New SolidColorBrush(Color.FromRgb(241, 245, 249))
             Next
+            Dim lblExt = DirectCast(Me.FindName("LabelExt" & r), TextBlock)
+            If lblExt IsNot Nothing Then lblExt.Foreground = Brushes.Gray
+            Dim lblInt = DirectCast(Me.FindName("LabelInt" & r), TextBlock)
+            If lblInt IsNot Nothing Then lblInt.Foreground = Brushes.Gray
         Next
     End Sub
 
     Private Sub TextBox21_SelectionChanged(sender As Object, e As SelectionChangedEventArgs) Handles TextBox21.SelectionChanged
-        If TextBox21.SelectedItem IsNot Nothing Then
-            AdjustVisibilityBySize(TextBox21.SelectedItem.ToString())
-        End If
+        Dim sizeStr = If(TextBox21.SelectedItem IsNot Nothing, TextBox21.SelectedItem.ToString(), TextBox21.Text)
+        AdjustVisibilityBySize(sizeStr)
     End Sub
 
     Private Sub AdjustVisibilityBySize(sizeStr As String)
         Try
-            Dim maxRange As Integer = 300
-            If Not String.IsNullOrEmpty(sizeStr) AndAlso sizeStr.Contains("-") Then
-                Dim parts = sizeStr.Split("-"c)
-                If parts.Length > 1 Then
-                    Dim secondPart = parts(1).Replace("mm", "").Trim()
-                    Integer.TryParse(secondPart, maxRange)
-                End If
-            End If
+            Dim maxRange As Integer = GetMaxRangeFromSize(sizeStr)
 
             For Each r In nominalRanges
                 Dim inRange = (r <= maxRange)
                 SetRangeEnabledState(r, inRange)
             Next
 
-            ' Removed sequential lock to allow editing of all valid observation ranges
-            ' DisableAllObservationFields()
-
-            ' Enable first range
-            ' EnableRange(0, True)
-            
             ' Update Size Lock state (it might be filled already if reloading)
             UpdateSizeLockState()
         Catch ex As Exception
@@ -296,11 +292,14 @@ Public Class VernierCaliper300
 
     Private Sub SetRangeEnabledState(nominal As Decimal, inRange As Boolean)
         Dim bg = If(inRange, Brushes.White, New SolidColorBrush(Color.FromRgb(241, 245, 249)))
-        Dim fg = If(inRange, New SolidColorBrush(Color.FromRgb(51, 65, 85)), Brushes.Gray)
 
         Dim lblExt = DirectCast(Me.FindName("LabelExt" & nominal), TextBlock)
-        If lblExt IsNot Nothing Then lblExt.Foreground = fg
-        For Each tb In GetTextBoxesForRange(nominal, True)
+        Dim tbsExt = GetTextBoxesForRange(nominal, True)
+        Dim countExt = tbsExt.Where(Function(t) Not String.IsNullOrWhiteSpace(t.Text)).Count()
+        If lblExt IsNot Nothing Then
+            lblExt.Foreground = If(inRange, (If(ComboBox5.SelectedItem IsNot Nothing AndAlso countExt < 3, Brushes.DodgerBlue, New SolidColorBrush(Color.FromRgb(51, 65, 85)))), Brushes.Gray)
+        End If
+        For Each tb In tbsExt
             tb.IsEnabled = inRange
             tb.Background = bg
             ' If not in range, clear text
@@ -308,8 +307,12 @@ Public Class VernierCaliper300
         Next
 
         Dim lblInt = DirectCast(Me.FindName("LabelInt" & nominal), TextBlock)
-        If lblInt IsNot Nothing Then lblInt.Foreground = fg
-        For Each tb In GetTextBoxesForRange(nominal, False)
+        Dim tbsInt = GetTextBoxesForRange(nominal, False)
+        Dim countInt = tbsInt.Where(Function(t) Not String.IsNullOrWhiteSpace(t.Text)).Count()
+        If lblInt IsNot Nothing Then
+            lblInt.Foreground = If(inRange, (If(ComboBox5.SelectedItem IsNot Nothing AndAlso countInt < 3, Brushes.DodgerBlue, New SolidColorBrush(Color.FromRgb(51, 65, 85)))), Brushes.Gray)
+        End If
+        For Each tb In tbsInt
             tb.IsEnabled = inRange
             tb.Background = bg
             ' If not in range, clear text
@@ -346,6 +349,12 @@ Public Class VernierCaliper300
         Dim lbl = DirectCast(Me.FindName(lblName), TextBlock)
         If lbl IsNot Nothing Then
             lbl.Text = $"{nominal} mm:"
+
+            Dim maxRange As Integer = GetMaxRangeFromSize(TextBox21.Text)
+            If nominal > maxRange Then
+                lbl.Foreground = Brushes.Gray
+                Return
+            End If
 
             ' Dynamic color based on LC selection
             If ComboBox5.SelectedItem Is Nothing Then
@@ -441,15 +450,11 @@ Public Class VernierCaliper300
             If cleanInput = cleanS Then Return s
         Next
 
-        ' 3. Endpoint match (e.g. "100" or "100mm" matches "0-100 mm")
+        ' 3. Numeric range / endpoint match (e.g. "150" or "0-150" matches "0 ~ 150 mm")
+        Dim inputMax = GetMaxRangeFromSize(inputSize)
         For Each s In sizes
-            Dim cleanS = s.ToLower().Replace("mm", "").Replace(" ", "").Trim()
-            If cleanS.Contains("-") Then
-                Dim parts = cleanS.Split("-"c)
-                If parts.Length > 1 AndAlso parts(1).Trim() = cleanInput Then
-                    Return s
-                End If
-            End If
+            Dim sMax = GetMaxRangeFromSize(s)
+            If inputMax = sMax Then Return s
         Next
 
         ' 4. Partial match
@@ -561,7 +566,8 @@ Public Class VernierCaliper300
             UpdateObservationLabel(r, False)
         Next
 
-        AdjustVisibilityBySize(TextBox21.Text)
+        Dim sizeStr = If(TextBox21.SelectedItem IsNot Nothing, TextBox21.SelectedItem.ToString(), TextBox21.Text)
+        AdjustVisibilityBySize(sizeStr)
         CalculateTMU()
     End Sub
 
@@ -662,15 +668,7 @@ Public Class VernierCaliper300
         ' End If
 
         ' Validation: Check if all VISIBLE ranges have 3 trials
-        Dim maxRange As Integer = 300
-        Dim sizeStr = TextBox21.Text
-        If Not String.IsNullOrEmpty(sizeStr) AndAlso sizeStr.Contains("-") Then
-            Dim parts = sizeStr.Split("-"c)
-            If parts.Length > 1 Then
-                Dim secondPart = parts(1).Replace("mm", "").Trim()
-                Integer.TryParse(secondPart, maxRange)
-            End If
-        End If
+        Dim maxRange As Integer = GetMaxRangeFromSize(TextBox21.Text)
 
         ' Validation: Check if all VISIBLE ranges have 3 trials (Removed as per user request to allow empty trials)
         ' For Each r In nominalRanges
@@ -889,15 +887,7 @@ Public Class VernierCaliper300
             Dim masterU As Decimal = CDec(Math.Sqrt(sumSqMaster))
 
             ' 2. Calculate MU for External and Internal across all visible ranges
-            Dim maxRange As Integer = 300
-            Dim sizeStr = TextBox21.Text
-            If Not String.IsNullOrEmpty(sizeStr) AndAlso sizeStr.Contains("-") Then
-                Dim parts = sizeStr.Split("-"c)
-                If parts.Length > 1 Then
-                    Dim secondPart = parts(1).Replace("mm", "").Trim()
-                    Integer.TryParse(secondPart, maxRange)
-                End If
-            End If
+            Dim maxRange As Integer = GetMaxRangeFromSize(TextBox21.Text)
 
             ' Reference formula steps (per range i):
             '   Step 1: SigmaR1 = Sample STDEV of 3 trials
@@ -1012,6 +1002,10 @@ Public Class VernierCaliper300
         ' Metadata & Header
         If Not IsDBNull(row("Date")) Then TxtCalibrationDate.SelectedDate = Convert.ToDateTime(row("Date"))
         If Not IsDBNull(row("LC")) Then ComboBox5.Text = row("LC").ToString()
+        If dt.Columns.Contains("Size") AndAlso Not IsDBNull(row("Size")) Then
+            TextBox21.Text = row("Size").ToString()
+            AdjustVisibilityBySize(TextBox21.Text)
+        End If
         If Not IsDBNull(row("Color")) Then TextBoxColor.Text = row("Color").ToString()
         If Not IsDBNull(row("Location")) Then ComboBox2.Text = row("Location").ToString()
         If Not IsDBNull(row("Temperature")) Then TextBox30.Text = row("Temperature").ToString()

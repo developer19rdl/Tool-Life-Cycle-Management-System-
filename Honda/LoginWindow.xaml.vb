@@ -1,7 +1,21 @@
 Imports System.Windows
+Imports System.Windows.Input
 
 Public Class LoginWindow
     Private _mysql As New MySQLClass()
+
+    Private Sub TxtUsername_KeyDown(sender As Object, e As KeyEventArgs)
+        If e.Key = Key.Enter Then
+            e.Handled = True
+            If TxtPasswordVisible.Visibility = Visibility.Visible Then
+                TxtPasswordVisible.Focus()
+                TxtPasswordVisible.SelectAll()
+            Else
+                TxtPassword.Focus()
+                TxtPassword.SelectAll()
+            End If
+        End If
+    End Sub
 
     Private Sub BtnLogin_Click(sender As Object, e As RoutedEventArgs)
         Dim inputUser As String = TxtUsername.Text.Trim()

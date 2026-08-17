@@ -21,6 +21,7 @@ Public Class BulkWriteOffWindow
         Public Property Type As String ' Instrument or Gauge
         Public Property Size As String
         Public Property FullRow As DataRow
+        Public Property IsFromMaster As Boolean = False
 
         Private _isChecked As Boolean
         Public Property IsChecked As Boolean
@@ -128,7 +129,14 @@ Public Class BulkWriteOffWindow
             Return
         End If
 
-        ' 2. Check Interchangeability (Current Cycle)
+        ' 2. Check if control number is written off
+        If _mySql.IsControlNoInWriteOff(searchKey) Then
+            TxtItemMeta.Text = $"Control No '{searchKey}' is in write off."
+            TxtItemMeta.Foreground = Brushes.Red
+            Return
+        End If
+
+        ' 3. Check Interchangeability (Current Cycle)
         If _recordsMap.ContainsKey(searchKey) Then
             _currentlySearchedItem = _recordsMap(searchKey)
             Dim status = _currentlySearchedItem.FullRow("Status").ToString()
@@ -138,12 +146,12 @@ Public Class BulkWriteOffWindow
             Return
         End If
 
-        ' 3. Check Master Tables if not in interchange
+        ' 4. Check Master Tables if not in interchange
         Try
             Dim masterItem = SearchMasterTables(searchKey)
             If masterItem IsNot Nothing Then
-                If masterItem.FullRow IsNot Nothing AndAlso masterRowHasStatus(masterItem.FullRow, "Write off") Then
-                    TxtItemMeta.Text = "Item is already marked as 'Write off' in Master List."
+                If masterItem.FullRow IsNot Nothing AndAlso (masterRowHasStatus(masterItem.FullRow, "Write off") OrElse masterRowHasStatus(masterItem.FullRow, "WrittenOff") OrElse masterRowHasStatus(masterItem.FullRow, "In-Active")) Then
+                    TxtItemMeta.Text = $"Control No '{searchKey}' is in write off."
                     TxtItemMeta.Foreground = Brushes.Red
                 Else
                     _currentlySearchedItem = masterItem
@@ -162,8 +170,11 @@ Public Class BulkWriteOffWindow
     End Sub
 
     Private Function masterRowHasStatus(row As DataRow, targetStatus As String) As Boolean
-        If row.Table.Columns.Contains("Status") Then
-            Return row("Status").ToString().Equals(targetStatus, StringComparison.OrdinalIgnoreCase)
+        If row.Table.Columns.Contains("Status") AndAlso row("Status").ToString().Equals(targetStatus, StringComparison.OrdinalIgnoreCase) Then
+            Return True
+        End If
+        If row.Table.Columns.Contains("InstrumentStatus") AndAlso row("InstrumentStatus").ToString().Equals(targetStatus, StringComparison.OrdinalIgnoreCase) Then
+            Return True
         End If
         Return False
     End Function
@@ -185,6 +196,7 @@ Public Class BulkWriteOffWindow
                 item.Size = row("Size").ToString()
                 item.FullRow = row
                 item.IsChecked = False
+                item.IsFromMaster = True
                 Return item
             End If
         Next
@@ -312,22 +324,20 @@ Public Class BulkWriteOffWindow
                                                     "Write off",
                                                     raisedBy,
                                                     "1",
-                                                    activeCycle
+                                                    If(item.IsFromMaster, "", activeCycle)
                                                 )
 
                                                 If success Then
-                                                    ' 2. Update Interchangeability Status
-                                                    _mySql.InsertInterchangeRecord(activeCycle, item.ControlNo, item.Department, item.InstrumentName, item.Size, item.Color, "Write off", remark)
+                                                    ' 2. Update Interchangeability Status ONLY if the item already belonged to this cycle
+                                                    If Not item.IsFromMaster Then
+                                                        _mySql.InsertInterchangeRecord(activeCycle, item.ControlNo, item.Department, item.InstrumentName, item.Size, item.Color, "Write off", remark)
+                                                    End If
                                                     _mySql.ClearRFIDTag(item.ControlNo) ' Clear RFID when written off
-                                                    
-                                                    ' Populate NG List for Bulk Write Off
-                                                    Dim ngReason = If(String.IsNullOrWhiteSpace(remark), "Writeoff NG", remark)
-                                                    _mySql.InsertNGRecord(item.ControlNo, item.InstrumentName, item.Department, activeCycle, ngReason, DateTime.Today, DateTime.Today, "Write off")
 
                                                     ' 3. Update Master List Table Status using pre-mapped table
                                                     If controlTableMap.ContainsKey(item.ControlNo) Then
                                                         Dim tblName = controlTableMap(item.ControlNo)
-                                                        _mySql.UpdateRecordStatus(tblName, item.ControlNo, 1, "Write off")
+                                                        _mySql.UpdateRecordStatus(tblName, item.ControlNo, 1, "In-Active")
                                                     End If
 
                                                     ' 4. Remove from department_list for this cycle

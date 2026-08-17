@@ -1,0 +1,355 @@
+<Window x:Class="DatabaseMatchDetailsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        mc:Ignorable="d"
+        Title="Database Match Details" Height="750" Width="1300"
+        MinHeight="550" MinWidth="950"
+        WindowStartupLocation="CenterScreen"
+        Background="#F8FAFC">
+
+    <Window.Resources>
+        <Style x:Key="HeaderTitleStyle" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="#0F172A" />
+            <Setter Property="FontSize" Value="22" />
+            <Setter Property="FontWeight" Value="Bold" />
+        </Style>
+
+        <Style x:Key="HeaderSubtitleStyle" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="#64748B" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="Margin" Value="0,4,0,0" />
+        </Style>
+
+        <!-- Segment Filter Toggle Button Style -->
+        <Style x:Key="SegmentToggleButtonStyle" TargetType="RadioButton">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="#64748B" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Padding" Value="16,8" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="bgBorder" Background="{TemplateBinding Background}" CornerRadius="6" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="bgBorder" Property="Background" Value="#E2E8F0" />
+                                <Setter Property="Foreground" Value="#0F172A" />
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="bgBorder" Property="Background" Value="#0263E0" />
+                                <Setter Property="Foreground" Value="White" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Button Style -->
+        <Style x:Key="ActionButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="#0263E0" />
+            <Setter Property="Foreground" Value="White" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Padding" Value="16,8" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="border" Background="{TemplateBinding Background}" CornerRadius="6" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="border" Property="Background" Value="#0252B9" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="SecondaryButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="#F1F5F9" />
+            <Setter Property="Foreground" Value="#334155" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Padding" Value="16,8" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="BorderBrush" Value="#CBD5E1" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="border" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="6" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="border" Property="Background" Value="#E2E8F0" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Cell TextBlock Style -->
+        <Style x:Key="DataGridCellTextBlockStyle" TargetType="TextBlock">
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Padding" Value="12,0" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="Foreground" Value="#1E293B" />
+        </Style>
+    </Window.Resources>
+
+    <Grid Margin="24">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- Header and Summary Cards -->
+        <Grid Grid.Row="0" Margin="0,0,0,20">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <!-- Left: Titles -->
+            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                <TextBlock Text="Database Match Overview" Style="{StaticResource HeaderTitleStyle}" />
+                <TextBlock x:Name="TxtHeaderSubtitle" Text="Interchangeability control numbers matched against Database masterlists" Style="{StaticResource HeaderSubtitleStyle}" />
+            </StackPanel>
+
+            <!-- Right: Summary Metric Cards -->
+            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                <!-- Total Card -->
+                <Border Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="14,8" Margin="0,0,10,0">
+                    <StackPanel HorizontalAlignment="Center">
+                        <TextBlock Text="TOTAL ITEMS" FontSize="10" FontWeight="Bold" Foreground="#64748B" HorizontalAlignment="Center" />
+                        <TextBlock x:Name="TxtSummaryTotal" Text="0" FontSize="18" FontWeight="Bold" Foreground="#0F172A" HorizontalAlignment="Center" Margin="0,2,0,0" />
+                    </StackPanel>
+                </Border>
+
+                <!-- Matched Card -->
+                <Border Background="#ECFDF5" BorderBrush="#A7F3D0" BorderThickness="1" CornerRadius="8" Padding="14,8" Margin="0,0,10,0">
+                    <StackPanel HorizontalAlignment="Center">
+                        <TextBlock Text="MATCHED IN DB" FontSize="10" FontWeight="Bold" Foreground="#059669" HorizontalAlignment="Center" />
+                        <TextBlock x:Name="TxtSummaryMatched" Text="0 (0%)" FontSize="18" FontWeight="Bold" Foreground="#047857" HorizontalAlignment="Center" Margin="0,2,0,0" />
+                    </StackPanel>
+                </Border>
+
+                <!-- Unmatched Card -->
+                <Border Background="#FEF2F2" BorderBrush="#FECACA" BorderThickness="1" CornerRadius="8" Padding="14,8">
+                    <StackPanel HorizontalAlignment="Center">
+                        <TextBlock Text="UNMATCHED" FontSize="10" FontWeight="Bold" Foreground="#DC2626" HorizontalAlignment="Center" />
+                        <TextBlock x:Name="TxtSummaryUnmatched" Text="0 (0%)" FontSize="18" FontWeight="Bold" Foreground="#B91C1C" HorizontalAlignment="Center" Margin="0,2,0,0" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </Grid>
+
+        <!-- Filter & Search Toolbar -->
+        <Grid Grid.Row="1" Margin="0,0,0,16">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <!-- Search Box -->
+            <Border Grid.Column="0" Background="White" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="6" Width="280" Height="38" Margin="0,0,16,0">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="34" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="🔍" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="#94A3B8" />
+                    <TextBox x:Name="TxtSearchBox" Grid.Column="1" BorderThickness="0" Background="Transparent" VerticalContentAlignment="Center" FontSize="13" Foreground="#1E293B" Padding="0,0,8,0" TextChanged="TxtSearchBox_TextChanged" />
+                    <TextBlock x:Name="TxtSearchPlaceholder" Grid.Column="1" Text="Search Control No, Dept, Name..." FontSize="13" Foreground="#94A3B8" VerticalAlignment="Center" IsHitTestVisible="False" Margin="2,0,0,0" />
+                </Grid>
+            </Border>
+
+            <!-- Match Toggle Buttons Segment -->
+            <Border Grid.Column="1" Background="#F1F5F9" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="3" Height="38">
+                <StackPanel Orientation="Horizontal">
+                    <RadioButton x:Name="RbFilterAll" Content="All" Style="{StaticResource SegmentToggleButtonStyle}" IsChecked="True" Checked="FilterToggle_Checked" />
+                    <RadioButton x:Name="RbFilterMatched" Content="✓ Matched" Style="{StaticResource SegmentToggleButtonStyle}" Checked="FilterToggle_Checked" />
+                    <RadioButton x:Name="RbFilterUnmatched" Content="✗ Unmatched" Style="{StaticResource SegmentToggleButtonStyle}" Checked="FilterToggle_Checked" />
+                </StackPanel>
+            </Border>
+
+            <!-- Right Buttons: Export CSV -->
+            <StackPanel Grid.Column="3" Orientation="Horizontal">
+                <Button Content="📥 Export CSV" Style="{StaticResource SecondaryButtonStyle}" Height="38" Margin="0,0,0,0" Click="BtnExportCSV_Click" />
+            </StackPanel>
+        </Grid>
+
+        <!-- DataGrid Table -->
+        <Border Grid.Row="2" Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8">
+            <DataGrid x:Name="MatchDataGrid"
+                      AutoGenerateColumns="False"
+                      IsReadOnly="True"
+                      BorderThickness="0"
+                      Background="Transparent"
+                      RowHeight="38"
+                      ColumnHeaderHeight="42"
+                      GridLinesVisibility="Horizontal"
+                      HorizontalGridLinesBrush="#F1F5F9"
+                      HorizontalScrollBarVisibility="Auto"
+                      VerticalScrollBarVisibility="Auto"
+                      ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                      ScrollViewer.VerticalScrollBarVisibility="Auto"
+                      ScrollViewer.CanContentScroll="True"
+                      MouseDoubleClick="MatchDataGrid_MouseDoubleClick">
+                <DataGrid.Resources>
+                    <Style TargetType="DataGridColumnHeader">
+                        <Setter Property="Background" Value="#F8FAFC" />
+                        <Setter Property="Foreground" Value="#64748B" />
+                        <Setter Property="FontWeight" Value="SemiBold" />
+                        <Setter Property="Padding" Value="12,0" />
+                        <Setter Property="BorderThickness" Value="0,0,0,1" />
+                        <Setter Property="BorderBrush" Value="#E2E8F0" />
+                        <Setter Property="FontSize" Value="12.5" />
+                    </Style>
+                    <Style TargetType="DataGridRow">
+                        <Setter Property="Background" Value="White" />
+                        <Style.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Background" Value="#F1F5F9" />
+                            </Trigger>
+                            <DataTrigger Binding="{Binding MatchStatus}" Value="Unmatched">
+                                <Setter Property="Background" Value="#FFF7ED" />
+                            </DataTrigger>
+                            <MultiTrigger>
+                                <MultiTrigger.Conditions>
+                                    <Condition Property="IsSelected" Value="True" />
+                                    <Condition Property="Selector.IsSelectionActive" Value="True" />
+                                </MultiTrigger.Conditions>
+                                <Setter Property="Background" Value="#0263E0" />
+                                <Setter Property="Foreground" Value="White" />
+                            </MultiTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </DataGrid.Resources>
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="#" Binding="{Binding RowIndex}" Width="45" ElementStyle="{StaticResource DataGridCellTextBlockStyle}" />
+                    <DataGridTextColumn Header="Dept" Binding="{Binding Department}" Width="105" ElementStyle="{StaticResource DataGridCellTextBlockStyle}" />
+                    <DataGridTextColumn Header="Date" Binding="{Binding ActionDate, StringFormat=\{0:dd/MM/yy\}}" Width="85" ElementStyle="{StaticResource DataGridCellTextBlockStyle}" />
+                    <DataGridTextColumn Header="Time" Binding="{Binding ActionTime, StringFormat=\{0:hh\\:mm\}}" Width="75" ElementStyle="{StaticResource DataGridCellTextBlockStyle}" />
+                    <DataGridTextColumn Header="User" Binding="{Binding ActionBy}" Width="85" ElementStyle="{StaticResource DataGridCellTextBlockStyle}" />
+                    
+                    <!-- Control No with clickable link -->
+                    <DataGridTemplateColumn Header="Control No" Width="110">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <TextBlock Style="{StaticResource DataGridCellTextBlockStyle}">
+                                    <Hyperlink Click="ControlNoHistory_Click" FontWeight="SemiBold">
+                                        <Hyperlink.Style>
+                                            <Style TargetType="Hyperlink">
+                                                <Setter Property="Foreground" Value="#0263E0" />
+                                                <Setter Property="TextDecorations" Value="None" />
+                                                <Style.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter Property="TextDecorations" Value="Underline" />
+                                                    </Trigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Hyperlink.Style>
+                                        <TextBlock Text="{Binding ControlNo}" />
+                                    </Hyperlink>
+                                </TextBlock>
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+
+                    <DataGridTextColumn Header="Color" Binding="{Binding Color}" Width="80" ElementStyle="{StaticResource DataGridCellTextBlockStyle}" />
+                    <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="170" ElementStyle="{StaticResource DataGridCellTextBlockStyle}" />
+                    <DataGridTextColumn Header="Instrument Name" Binding="{Binding InstrumentName}" Width="160" ElementStyle="{StaticResource DataGridCellTextBlockStyle}" />
+
+                    <!-- Size & Range with clickable link -->
+                    <DataGridTemplateColumn Header="Size &amp; Range" Width="140">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <TextBlock Style="{StaticResource DataGridCellTextBlockStyle}">
+                                    <Hyperlink Click="BtnSizeDetails_Click" FontWeight="SemiBold">
+                                        <Hyperlink.Style>
+                                            <Style TargetType="Hyperlink">
+                                                <Setter Property="Foreground" Value="#0263E0" />
+                                                <Setter Property="TextDecorations" Value="None" />
+                                                <Style.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter Property="TextDecorations" Value="Underline" />
+                                                    </Trigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Hyperlink.Style>
+                                        <TextBlock Text="As per master list" />
+                                    </Hyperlink>
+                                </TextBlock>
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+
+                    <!-- Match Status Badge Column -->
+                    <DataGridTemplateColumn Header="DB Match Status" Width="135">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <Border CornerRadius="4" Padding="8,3" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="12,0,0,0">
+                                    <Border.Style>
+                                        <Style TargetType="Border">
+                                            <Setter Property="Background" Value="#DCFCE7" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding MatchStatus}" Value="Unmatched">
+                                                    <Setter Property="Background" Value="#FEE2E2" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Border.Style>
+                                    <TextBlock FontSize="12" FontWeight="Bold">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Text" Value="✓ Matched" />
+                                                <Setter Property="Foreground" Value="#16A34A" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding MatchStatus}" Value="Unmatched">
+                                                        <Setter Property="Text" Value="✗ Unmatched" />
+                                                        <Setter Property="Foreground" Value="#DC2626" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                </Border>
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+
+                    <DataGridTextColumn Header="Remarks" Binding="{Binding Remarks}" Width="220" MinWidth="180" ElementStyle="{StaticResource DataGridCellTextBlockStyle}" />
+                </DataGrid.Columns>
+            </DataGrid>
+        </Border>
+
+        <!-- Footer -->
+        <Grid Grid.Row="3" Margin="0,16,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <TextBlock x:Name="TxtFooterCount" Text="Showing 0 of 0 items" FontSize="13" Foreground="#64748B" VerticalAlignment="Center" />
+            <Button Grid.Column="1" Content="Close" Style="{StaticResource SecondaryButtonStyle}" Width="100" Height="36" Click="BtnClose_Click" />
+        </Grid>
+    </Grid>
+</Window>

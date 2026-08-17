@@ -92,10 +92,6 @@ Public Class WriteOffWindow
             If Not String.IsNullOrEmpty(_cycleName) Then
                 ' Update interchangeability status USING UPSERT to avoid duplicates
                 mysql.InsertInterchangeRecord(_cycleName, _controlNo, _dept, _name, _sizeRange, _color, "Write off", TxtReasonWriteOff.Text)
-                
-                ' Populate NG List for Write Off
-                Dim ngReason = If(String.IsNullOrWhiteSpace(TxtReasonWriteOff.Text), "Writeoff NG", TxtReasonWriteOff.Text)
-                mysql.InsertNGRecord(_controlNo, _name, _dept, _cycleName, ngReason, DateTime.Today, DateTime.Today, "Write off")
             End If
             
             mysql.ClearRFIDTag(_controlNo) ' Clear RFID when written off

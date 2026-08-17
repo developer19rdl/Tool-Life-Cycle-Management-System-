@@ -215,7 +215,8 @@ Class InterchangeablePage
             LoadHistoryData()
         ElseIf clickedButton Is BtnCycleDashboard Then
             CycleDashboardTabView.Visibility = Visibility.Visible
-            LoadDashboardCycles()
+            Dim activeCycle = GetCurrentCycleName()
+            LoadDashboardCycles(activeCycle)
             LoadDashboardData()
         End If
 
@@ -347,6 +348,7 @@ Class InterchangeablePage
                                        End Using
                                    End Using
                                    _mySql.SyncDepartmentListToInterchange(activeCycle)
+                                   _mySql.SyncMasterStatusesFromWriteoff()
                                Catch ex As Exception
                                    Application.Current.Dispatcher.Invoke(Sub() MessageBox.Show("Import Error: " & ex.Message))
                                End Try
@@ -856,6 +858,7 @@ Class InterchangeablePage
                 _mySql.ExecuteNonQuery("DELETE FROM issue WHERE CycleName = @cycle", New MySql.Data.MySqlClient.MySqlParameter("@cycle", cycleName))
                 _mySql.ExecuteNonQuery("DELETE FROM receive WHERE CycleName = @cycle", New MySql.Data.MySqlClient.MySqlParameter("@cycle", cycleName))
                 _mySql.ExecuteNonQuery("DELETE FROM interchange_history WHERE CycleName = @cycle", New MySql.Data.MySqlClient.MySqlParameter("@cycle", cycleName))
+                _mySql.ExecuteNonQuery("DELETE FROM inventory_audit_scans WHERE CycleName = @cycle", New MySql.Data.MySqlClient.MySqlParameter("@cycle", cycleName))
 
                 ' 4. Calibration data for this cycle
                 _mySql.WipeCalibrationDataByCycle(cycleName)
@@ -883,6 +886,9 @@ Class InterchangeablePage
                     _mySql.SetConfigValue("ActiveCycle", "")
                     MessageBox.Show($"Reset for cycle '{cycleName}' successful." & vbCrLf & "No previous cycle data found. System reset to initial state.", "Success", MessageBoxButton.OK, MessageBoxImage.Information)
                 End If
+
+                ' Synchronize master tables after cycle reset
+                _mySql.SyncMasterStatusesFromWriteoff()
 
                 RefreshUIAfterReset()
             Catch ex As Exception
@@ -912,6 +918,7 @@ Class InterchangeablePage
                 _mySql.ExecuteNonQuery("TRUNCATE TABLE issue")
                 _mySql.ExecuteNonQuery("TRUNCATE TABLE receive")
                 _mySql.ExecuteNonQuery("TRUNCATE TABLE interchange_history")
+                _mySql.ExecuteNonQuery("TRUNCATE TABLE inventory_audit_scans")
 
                 ' 2. Calibration Reset
                 _mySql.WipeCalibrationData()
@@ -926,6 +933,9 @@ Class InterchangeablePage
 
                 ' 4. Configuration & UI Reset
                 _mySql.SetConfigValue("ActiveCycle", "")
+
+                ' 5. Reset all Master List item statuses to Active
+                _mySql.SyncMasterStatusesFromWriteoff()
 
                 MessageBox.Show("Reset successful. All records, transactions, calibration history, and associated documents cleared.", "Success", MessageBoxButton.OK, MessageBoxImage.Information)
 
@@ -1108,6 +1118,14 @@ Class InterchangeablePage
     End Sub
 
     Private Sub ComboCycle_SelectionChanged(sender As Object, e As SelectionChangedEventArgs)
+        If ComboCycle.SelectedItem IsNot Nothing AndAlso ComboDashboardCycle IsNot Nothing Then
+            Dim sel = ComboCycle.SelectedItem.ToString()
+            If ComboDashboardCycle.Items.Contains(sel) AndAlso (ComboDashboardCycle.SelectedItem Is Nothing OrElse ComboDashboardCycle.SelectedItem.ToString() <> sel) Then
+                RemoveHandler ComboDashboardCycle.SelectionChanged, AddressOf ComboDashboardCycle_SelectionChanged
+                ComboDashboardCycle.SelectedItem = sel
+                AddHandler ComboDashboardCycle.SelectionChanged, AddressOf ComboDashboardCycle_SelectionChanged
+            End If
+        End If
         LoadInterchangeData()
         EvaluateActionButtons()
     End Sub
@@ -1197,6 +1215,46 @@ Class InterchangeablePage
             InterchangeDataGrid.ItemsSource = dt.DefaultView
             RestoreSortState(InterchangeDataGrid, sortState)
 
+            ' Update Database Match percentage label
+            Try
+                Dim allDbCtrlNos = _mySql.GetAllDatabaseControlNumbers()
+                Dim totalCount As Integer = dt.Rows.Count
+                Dim matchCount As Integer = 0
+                For Each row As DataRow In dt.Rows
+                    Dim ctrl = If(row("ControlNo") IsNot Nothing, row("ControlNo").ToString().Trim(), "")
+                    If Not String.IsNullOrEmpty(ctrl) AndAlso allDbCtrlNos.Contains(ctrl) Then
+                        matchCount += 1
+                    End If
+                Next
+
+                If totalCount > 0 Then
+                    Dim percentage As Double = (CDbl(matchCount) / CDbl(totalCount)) * 100.0
+                    TxtDatabaseMatchPercent.Text = $"{percentage:0.#}% ({matchCount}/{totalCount})"
+                    TxtDatabaseMatchPercent.ToolTip = $"{matchCount} of {totalCount} control numbers matched in Database section ({percentage:0.#}%)"
+                    If percentage = 100.0 Then
+                        TxtDatabaseMatchPercent.Foreground = New System.Windows.Media.SolidColorBrush(DirectCast(System.Windows.Media.ColorConverter.ConvertFromString("#16A34A"), System.Windows.Media.Color))
+                        BorderDatabaseMatch.Background = New System.Windows.Media.SolidColorBrush(DirectCast(System.Windows.Media.ColorConverter.ConvertFromString("#DCFCE7"), System.Windows.Media.Color))
+                        BorderDatabaseMatch.BorderBrush = New System.Windows.Media.SolidColorBrush(DirectCast(System.Windows.Media.ColorConverter.ConvertFromString("#86EFAC"), System.Windows.Media.Color))
+                    ElseIf percentage >= 50.0 Then
+                        TxtDatabaseMatchPercent.Foreground = New System.Windows.Media.SolidColorBrush(DirectCast(System.Windows.Media.ColorConverter.ConvertFromString("#0263E0"), System.Windows.Media.Color))
+                        BorderDatabaseMatch.Background = New System.Windows.Media.SolidColorBrush(DirectCast(System.Windows.Media.ColorConverter.ConvertFromString("#EFF6FF"), System.Windows.Media.Color))
+                        BorderDatabaseMatch.BorderBrush = New System.Windows.Media.SolidColorBrush(DirectCast(System.Windows.Media.ColorConverter.ConvertFromString("#BFDBFE"), System.Windows.Media.Color))
+                    Else
+                        TxtDatabaseMatchPercent.Foreground = New System.Windows.Media.SolidColorBrush(DirectCast(System.Windows.Media.ColorConverter.ConvertFromString("#D97706"), System.Windows.Media.Color))
+                        BorderDatabaseMatch.Background = New System.Windows.Media.SolidColorBrush(DirectCast(System.Windows.Media.ColorConverter.ConvertFromString("#FFFBEB"), System.Windows.Media.Color))
+                        BorderDatabaseMatch.BorderBrush = New System.Windows.Media.SolidColorBrush(DirectCast(System.Windows.Media.ColorConverter.ConvertFromString("#FDE68A"), System.Windows.Media.Color))
+                    End If
+                Else
+                    TxtDatabaseMatchPercent.Text = "0% (0/0)"
+                    TxtDatabaseMatchPercent.ToolTip = "No items in current view"
+                    TxtDatabaseMatchPercent.Foreground = New System.Windows.Media.SolidColorBrush(DirectCast(System.Windows.Media.ColorConverter.ConvertFromString("#64748B"), System.Windows.Media.Color))
+                    BorderDatabaseMatch.Background = New System.Windows.Media.SolidColorBrush(DirectCast(System.Windows.Media.ColorConverter.ConvertFromString("#F8FAFC"), System.Windows.Media.Color))
+                    BorderDatabaseMatch.BorderBrush = New System.Windows.Media.SolidColorBrush(DirectCast(System.Windows.Media.ColorConverter.ConvertFromString("#CBD5E1"), System.Windows.Media.Color))
+                End If
+            Catch exMatch As Exception
+                Console.WriteLine("Error updating database match percent: " & exMatch.Message)
+            End Try
+
             ' Select the pinned item if it exists
             If Not String.IsNullOrEmpty(searchCtrlNo) AndAlso dt.Rows.Count > 0 Then
                 InterchangeDataGrid.SelectedIndex = 0
@@ -1220,6 +1278,26 @@ Class InterchangeablePage
         End Try
 
         EvaluateActionButtons()
+    End Sub
+
+    Private Sub BorderDatabaseMatch_MouseLeftButtonUp(sender As Object, e As MouseButtonEventArgs)
+        Try
+            Dim activeCycle = If(ComboCycle.SelectedItem IsNot Nothing, ComboCycle.SelectedItem.ToString(), GetCurrentCycleName())
+            Dim dv = TryCast(InterchangeDataGrid.ItemsSource, DataView)
+            Dim sourceDt As DataTable = Nothing
+            If dv IsNot Nothing AndAlso dv.Count > 0 Then
+                sourceDt = dv.ToTable()
+            Else
+                ' Query full cycle interchangeability if grid is not populated
+                sourceDt = _mySql.ReadDatatable($"SELECT * FROM interchangeability WHERE CycleName = '{activeCycle.Replace("'", "''")}' ORDER BY ID DESC")
+            End If
+
+            Dim win As New DatabaseMatchDetailsWindow(activeCycle, sourceDt)
+            win.Owner = Window.GetWindow(Me)
+            win.ShowDialog()
+        Catch ex As Exception
+            MessageBox.Show("Error opening Database Match details: " & ex.Message, "Error", MessageBoxButton.OK, MessageBoxImage.Error)
+        End Try
     End Sub
 
     Private Sub InterchangeDataGrid_SelectionChanged(sender As Object, e As SelectionChangedEventArgs)
@@ -1409,7 +1487,7 @@ Class InterchangeablePage
         Return d1 < d2
     End Function
 
-    Private Sub BtnNextCycle_Click(sender As Object, e As RoutedEventArgs)
+    Private Async Sub BtnNextCycle_Click(sender As Object, e As RoutedEventArgs)
         Dim activeCycle = GetCurrentCycleName()
         Dim nextCycle = GetNextCycleName(activeCycle)
 
@@ -1420,8 +1498,29 @@ Class InterchangeablePage
                                    "Issued/Received items will reset to Pending.", "Start Next Cycle", MessageBoxButton.YesNo, MessageBoxImage.Warning)
 
         If result = MessageBoxResult.Yes Then
+            BtnNextCycle.IsEnabled = False
+            MainProgressBar.Visibility = Visibility.Visible
+            MainProgressBar.IsIndeterminate = True
+            Mouse.OverrideCursor = Cursors.Wait
+
             Dim currentUser = Application.Current.Properties("Username")?.ToString()
-            If CycleManager.PerformRollover(activeCycle, nextCycle, _mySql, currentUser) Then
+            Dim success As Boolean = False
+
+            Try
+                success = Await Task.Run(Function()
+                                             Return CycleManager.PerformRollover(activeCycle, nextCycle, _mySql, currentUser)
+                                         End Function)
+            Catch ex As Exception
+                success = False
+                Console.WriteLine("Rollover Error: " & ex.Message)
+            Finally
+                MainProgressBar.Visibility = Visibility.Collapsed
+                MainProgressBar.IsIndeterminate = False
+                Mouse.OverrideCursor = Nothing
+                BtnNextCycle.IsEnabled = True
+            End Try
+
+            If success Then
                 MessageBox.Show($"Cycle transitioned to {nextCycle} successfully.", "Success", MessageBoxButton.OK, MessageBoxImage.Information)
                 InitializeInterchangeUI(nextCycle)
             Else
@@ -2812,22 +2911,58 @@ Class InterchangeablePage
     End Sub
     ' --- Dashboard Data Logic ---
 
-    Private Sub LoadDashboardCycles()
+    Private Sub LoadDashboardCycles(Optional activeCycle As String = "")
+        RemoveHandler ComboDashboardCycle.SelectionChanged, AddressOf ComboDashboardCycle_SelectionChanged
         Try
-            Dim dt = _mySql.ReadDatatable("SELECT DISTINCT CycleName FROM interchangeability ORDER BY CycleName DESC")
+            If String.IsNullOrEmpty(activeCycle) Then activeCycle = GetCurrentCycleName()
             ComboDashboardCycle.Items.Clear()
-            For Each row As DataRow In dt.Rows
-                ComboDashboardCycle.Items.Add(row("CycleName").ToString())
+
+            Dim cycleList As New List(Of String)()
+            If Not String.IsNullOrEmpty(activeCycle) Then cycleList.Add(activeCycle)
+
+            ' Fetch historical cycles from DB
+            Try
+                Dim dt = _mySql.ReadDatatable("SELECT DISTINCT CycleName FROM interchangeability")
+                For Each row As DataRow In dt.Rows
+                    Dim cName = row("CycleName").ToString()
+                    If Not cycleList.Contains(cName) Then
+                        cycleList.Add(cName)
+                    End If
+                Next
+            Catch ex As Exception
+            End Try
+
+            ' Sort Chronologically Latest First
+            cycleList.Sort(Function(a, b) ParseCycleForSort(b).CompareTo(ParseCycleForSort(a)))
+
+            For Each c In cycleList
+                ComboDashboardCycle.Items.Add(c)
             Next
-            If ComboDashboardCycle.Items.Count > 0 Then
+
+            ' Sync selection with ComboCycle if selected, otherwise select first item (latest)
+            If ComboCycle.SelectedItem IsNot Nothing AndAlso ComboDashboardCycle.Items.Contains(ComboCycle.SelectedItem.ToString()) Then
+                ComboDashboardCycle.SelectedItem = ComboCycle.SelectedItem.ToString()
+            ElseIf ComboDashboardCycle.Items.Count > 0 Then
                 ComboDashboardCycle.SelectedIndex = 0
             End If
         Catch ex As Exception
             MessageBox.Show("Error loading dashboard cycles: " & ex.Message, "Error", MessageBoxButton.OK, MessageBoxImage.Error)
+        Finally
+            AddHandler ComboDashboardCycle.SelectionChanged, AddressOf ComboDashboardCycle_SelectionChanged
         End Try
     End Sub
 
     Private Sub ComboDashboardCycle_SelectionChanged(sender As Object, e As SelectionChangedEventArgs)
+        If ComboDashboardCycle.SelectedItem IsNot Nothing AndAlso ComboCycle IsNot Nothing Then
+            Dim sel = ComboDashboardCycle.SelectedItem.ToString()
+            If ComboCycle.Items.Contains(sel) AndAlso (ComboCycle.SelectedItem Is Nothing OrElse ComboCycle.SelectedItem.ToString() <> sel) Then
+                RemoveHandler ComboCycle.SelectionChanged, AddressOf ComboCycle_SelectionChanged
+                ComboCycle.SelectedItem = sel
+                AddHandler ComboCycle.SelectionChanged, AddressOf ComboCycle_SelectionChanged
+                LoadInterchangeData()
+                EvaluateActionButtons()
+            End If
+        End If
         LoadDashboardData()
     End Sub
 

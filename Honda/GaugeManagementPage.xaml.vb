@@ -25,6 +25,7 @@ Public Class GaugeManagementPage
 
     Private Sub Page_Loaded(sender As Object, e As RoutedEventArgs) Handles MyBase.Loaded
         _mySql.CheckAndAddUploadedDocColumn()
+        _mySql.SyncMasterStatusesFromWriteoff()
         LoadFilters()
         LoadGroups()
         LoadData()
@@ -186,7 +187,7 @@ Public Class GaugeManagementPage
         Dim selectedRow As DataRowView = DirectCast(GaugesDataGrid.SelectedItem, DataRowView)
         Dim status = selectedRow("Status").ToString()
 
-        If status = "In-Active" Then
+        If status = "In-Active" OrElse status = "Write off" OrElse status = "WrittenOff" Then
             MenuWriteOff.Header = "Reintroduction"
         Else
             MenuWriteOff.Header = "Writeoff"
@@ -200,7 +201,7 @@ Public Class GaugeManagementPage
         Dim ctrlNo = selectedRow("ControlNo").ToString()
         Dim status = selectedRow("Status").ToString()
         
-        If status = "In-Active" Then
+        If status = "In-Active" OrElse status = "Write off" OrElse status = "WrittenOff" Then
             Dim reIntroWin As New ReintroductionWindow(ctrlNo, _tableName)
             reIntroWin.Owner = Window.GetWindow(Me)
             reIntroWin.ShowDialog()

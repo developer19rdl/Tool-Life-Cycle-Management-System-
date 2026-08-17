@@ -72,7 +72,7 @@ Public Class AddEditInstrumentWindow
     End Sub
 
     Private Sub ResolveCategoryAndControlNo()
-        If _isLoading Then Return
+        If _isLoading OrElse IsEditMode Then Return
         If String.IsNullOrWhiteSpace(TxtName.Text) OrElse ComboSize.SelectedValue Is Nothing Then
             TxtControlNo.Clear()
             Return
@@ -176,6 +176,12 @@ Public Class AddEditInstrumentWindow
         Dim customDate As Date? = DatePickerDate.SelectedDate
 
         If IsEditMode Then
+            If Not String.IsNullOrEmpty(sizeVal) Then
+                Dim groupCode = _mySql.GetGroupCodeBySize(sizeVal, InstrumentType)
+                If Not String.IsNullOrEmpty(groupCode) Then
+                    _currentCategory = groupCode
+                End If
+            End If
             success = _mySql.Updateinstrument(_tableName, RecordID, TxtName.Text, TxtDescription.Text, TxtControlNo.Text, colorText, TxtModel.Text, TxtLine.Text, TxtAsset.Text, sizeVal, TxtMaker.Text, sectionVal, locationVal, TxtRequestNo.Text, TxtRemark.Text, _currentCategory, TxtRFID.Text, _uploadedDocPath, 0, customDate)
         Else
             ' Check for duplicate RFID if provided

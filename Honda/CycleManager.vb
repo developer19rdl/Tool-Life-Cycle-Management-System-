@@ -3,6 +3,80 @@ Imports System.Data
 
 Public Class CycleManager
 
+    Public Shared Function ParseCycleYear(cycleName As String) As Integer
+        Try
+            If String.IsNullOrEmpty(cycleName) Then Return DateTime.Today.Year
+            Dim apos = cycleName.IndexOf("'"c)
+            If apos >= 0 AndAlso cycleName.Length >= apos + 3 Then
+                Dim yr2Digits = cycleName.Substring(apos + 1, 2)
+                Dim yr As Integer
+                If Integer.TryParse(yr2Digits, yr) Then
+                    Return 2000 + yr
+                End If
+            End If
+        Catch ex As Exception
+        End Try
+        Return DateTime.Today.Year
+    End Function
+
+    Public Shared Function GetCycleDateRange(cycleName As String, mysql As MySQLClass) As Tuple(Of DateTime, DateTime)
+        Dim year = ParseCycleYear(cycleName)
+        Dim isYellow = cycleName.ToLower().Contains("yellow")
+
+        Dim sVal As String = If(isYellow, mysql.GetConfigValue("YellowCycleStart"), mysql.GetConfigValue("GreenCycleStart"))
+        Dim eVal As String = If(isYellow, mysql.GetConfigValue("YellowCycleEnd"), mysql.GetConfigValue("GreenCycleEnd"))
+
+        Dim startDate As DateTime
+        Dim endDate As DateTime
+
+        If isYellow Then
+            ' Default Yellow: 01-Jan to 30-Jun
+            startDate = New DateTime(year, 1, 1)
+            endDate = New DateTime(year, 6, 30, 23, 59, 59)
+        Else
+            ' Default Green: 01-Jul to 31-Dec
+            startDate = New DateTime(year, 7, 1)
+            endDate = New DateTime(year, 12, 31, 23, 59, 59)
+        End If
+
+        Dim parsedS As DateTime
+        If DateTime.TryParse(sVal, parsedS) Then
+            startDate = New DateTime(year, parsedS.Month, parsedS.Day)
+        End If
+
+        Dim parsedE As DateTime
+        If DateTime.TryParse(eVal, parsedE) Then
+            Dim endYear = If(parsedE.Month < startDate.Month, year + 1, year)
+            endDate = New DateTime(endYear, parsedE.Month, parsedE.Day, 23, 59, 59)
+        End If
+
+        Return Tuple.Create(startDate, endDate)
+    End Function
+
+    Public Shared Function GetNextCycleName(currentCycle As String, mysql As MySQLClass) As String
+        Try
+            Dim safeCycle = currentCycle.Replace("""", "'")
+            Dim isYellow = safeCycle.ToLower().Contains("yellow")
+            Dim year = ParseCycleYear(safeCycle)
+
+            Dim gsVal = mysql.GetConfigValue("GreenCycleStart")
+            Dim ysVal = mysql.GetConfigValue("YellowCycleStart")
+            Dim greenStart As DateTime
+            Dim yellowStart As DateTime
+            If Not DateTime.TryParse(gsVal, greenStart) Then greenStart = New DateTime(2000, 7, 1)
+            If Not DateTime.TryParse(ysVal, yellowStart) Then yellowStart = New DateTime(2000, 1, 1)
+
+            ' Yellow -> next is Green (same year); Green -> next is Yellow (year + 1)
+            If isYellow Then
+                Return $"{greenStart.ToString("MMM")}'{(year Mod 100).ToString("00")} Green Cycle"
+            Else
+                Return $"{yellowStart.ToString("MMM")}'{((year + 1) Mod 100).ToString("00")} Yellow Cycle"
+            End If
+        Catch ex As Exception
+            Return "Next Cycle"
+        End Try
+    End Function
+
     Public Shared Function GetNaturalCycleNameForDate(dt As DateTime, mysql As MySQLClass) As String
         Try
             Dim gsVal = mysql.GetConfigValue("GreenCycleStart")
@@ -49,40 +123,47 @@ Public Class CycleManager
 
     Public Shared Function PerformRollover(activeCycle As String, nextCycle As String, mysql As MySQLClass, currentUser As String) As Boolean
         Try
+            Dim userParamVal = If(String.IsNullOrEmpty(currentUser), "System", currentUser)
+            Dim pUser As New MySql.Data.MySqlClient.MySqlParameter("@user", userParamVal)
+
+            ' 1. Snapshot previous cycle history in bulk
             mysql.LogCycleHistoryBulk(activeCycle)
 
-            Dim dtTemp = mysql.ReadDatatable($"SELECT * FROM interchangeability WHERE CycleName = '{activeCycle.Replace("'", "''")}' AND Status = 'Temp issuance'")
-            For Each row As DataRow In dtTemp.Rows
-                Dim ctrlNo = row("ControlNo").ToString()
-                Dim dept = row("Department").ToString()
-                Dim instName = row("InstrumentName").ToString()
-                Dim color = row("Color").ToString()
-                Dim size = row("SizeandRange").ToString()
+            ' 2. Bulk process Temp Issuance items -> WOP in next cycle
+            Dim wopTempQuery = "INSERT INTO wop (ControlNo, WOPDate, Time, CycleName, Department, InstrumentName, Color, ReportedReason, ReportedBy, uploaded_doc) " &
+                               $"SELECT ControlNo, CURDATE(), CURTIME(), '{nextCycle.Replace("'", "''")}', Department, InstrumentName, Color, " &
+                               "CASE WHEN InstrumentName LIKE '%Gauge%' THEN 'Gauge missing' ELSE 'Instrument missing' END, " &
+                               "@user, '' " &
+                               "FROM interchangeability " &
+                               $"WHERE CycleName = '{activeCycle.Replace("'", "''")}' AND Status = 'Temp issuance' " &
+                               "AND ControlNo IS NOT NULL AND ControlNo != ''"
+            mysql.ExecuteNonQuery(wopTempQuery, pUser)
 
-                Dim cat = mysql.GetItemCategory(ctrlNo)
-                Dim remark = If(cat.Equals("Gauge", StringComparison.OrdinalIgnoreCase), "Gauge missing", "Instrument missing")
+            Dim interTempQuery = "INSERT INTO interchangeability (CycleName, ControlNo, Department, InstrumentName, SizeandRange, Color, Status, ActionDate, ActionTime, Remarks, ActionBy) " &
+                                 $"SELECT '{nextCycle.Replace("'", "''")}', ControlNo, Department, InstrumentName, SizeandRange, Color, " &
+                                 "'WOP', CURDATE(), CURTIME(), " &
+                                 "CASE WHEN InstrumentName LIKE '%Gauge%' THEN 'Gauge missing' ELSE 'Instrument missing' END, " &
+                                 "@user " &
+                                 "FROM interchangeability " &
+                                 $"WHERE CycleName = '{activeCycle.Replace("'", "''")}' AND Status = 'Temp issuance' " &
+                                 "AND ControlNo IS NOT NULL AND ControlNo != '' " &
+                                 "ON DUPLICATE KEY UPDATE Status = VALUES(Status), Remarks = VALUES(Remarks), ActionBy = VALUES(ActionBy)"
+            mysql.ExecuteNonQuery(interTempQuery, pUser)
 
-                mysql.InsertWOPRecord(ctrlNo, nextCycle, dept, instName, color, remark)
-                mysql.InsertInterchangeRecord(nextCycle, ctrlNo, dept, instName, size, color, "WOP", remark)
-            Next
+            ' 3. Bulk insert Pending items -> WOP in next cycle
+            Dim wopPendingQuery = "INSERT INTO wop (ControlNo, WOPDate, Time, CycleName, Department, InstrumentName, Color, ReportedReason, ReportedBy, uploaded_doc) " &
+                                  $"SELECT ControlNo, CURDATE(), CURTIME(), '{nextCycle.Replace("'", "''")}', Department, InstrumentName, Color, " &
+                                  "CASE " &
+                                  "  WHEN ('" & activeCycle.Replace("'", "''") & "' LIKE '%Yellow%' AND LOWER(Color) = 'yellow') OR ('" & activeCycle.Replace("'", "''") & "' LIKE '%Green%' AND LOWER(Color) = 'green') THEN 'Not Issued' " &
+                                  "  ELSE 'Not Recieved' " &
+                                  "END, " &
+                                  "@user, '' " &
+                                  "FROM interchangeability " &
+                                  $"WHERE CycleName = '{activeCycle.Replace("'", "''")}' AND (Status = 'Pending' OR Status IS NULL OR Status = '') " &
+                                  "AND ControlNo IS NOT NULL AND ControlNo != ''"
+            mysql.ExecuteNonQuery(wopPendingQuery, pUser)
 
-            Dim dtPending = mysql.ReadDatatable($"SELECT * FROM interchangeability WHERE CycleName = '{activeCycle.Replace("'", "''")}' AND (Status = 'Pending' OR Status IS NULL OR Status = '')")
-            For Each row As DataRow In dtPending.Rows
-                Dim ctrlNo = row("ControlNo").ToString()
-                Dim dept = row("Department").ToString()
-                Dim instName = row("InstrumentName").ToString()
-                Dim color = row("Color").ToString()
-
-                Dim cycleIsYellow = activeCycle.Contains("Yellow")
-                Dim cycleIsGreen = activeCycle.Contains("Green")
-                Dim gaugeIsYellow = color.Equals("Yellow", StringComparison.OrdinalIgnoreCase)
-                Dim gaugeIsGreen = color.Equals("Green", StringComparison.OrdinalIgnoreCase)
-                Dim colorsMatch = (cycleIsYellow AndAlso gaugeIsYellow) OrElse (cycleIsGreen AndAlso gaugeIsGreen)
-
-                Dim remark = If(colorsMatch, "Not Issued", "Not Recieved")
-                mysql.InsertWOPRecord(ctrlNo, nextCycle, dept, instName, color, remark)
-            Next
-
+            ' 4. Bulk rollover all active interchangeability records to next cycle
             Dim query = "INSERT INTO interchangeability (CycleName, ControlNo, Department, InstrumentName, SizeandRange, Color, Status, ActionDate, ActionTime, Remarks, ActionBy) " &
                         $"SELECT '{nextCycle.Replace("'", "''")}', ControlNo, Department, InstrumentName, SizeandRange, Color, " &
                         "CASE " &
@@ -95,7 +176,7 @@ Public Class CycleManager
                         "  WHEN Status = 'WOP' THEN Remarks " &
                         "  WHEN Status = 'Pending' OR Status IS NULL OR Status = '' THEN " &
                         "    CASE " &
-                        "      WHEN ('" & activeCycle.Replace("'", "''") & "' LIKE '%Yellow%' AND Color = 'Yellow') OR ('" & activeCycle.Replace("'", "''") & "' LIKE '%Green%' AND Color = 'Green') THEN 'Not Issued' " &
+                        "      WHEN ('" & activeCycle.Replace("'", "''") & "' LIKE '%Yellow%' AND LOWER(Color) = 'yellow') OR ('" & activeCycle.Replace("'", "''") & "' LIKE '%Green%' AND LOWER(Color) = 'green') THEN 'Not Issued' " &
                         "      ELSE 'Not Recieved' " &
                         "    END " &
                         "  ELSE '' " &
@@ -105,7 +186,6 @@ Public Class CycleManager
                         "AND ControlNo IS NOT NULL AND ControlNo != '' " &
                         "ON DUPLICATE KEY UPDATE Status = VALUES(Status), Remarks = VALUES(Remarks), ActionBy = VALUES(ActionBy)"
 
-            Dim pUser As New MySql.Data.MySqlClient.MySqlParameter("@user", If(currentUser, "System"))
             If mysql.ExecuteNonQuery(query, pUser) Then
                 Try
                     Dim deptListQuery = "INSERT INTO department_list (Department, InstrumentName, SizeandRange, `Control No`, Color, Status, Remarks, ImportBatch, CycleName) " &
@@ -140,17 +220,25 @@ Public Class CycleManager
     Public Shared Sub CheckAndRunAutomatedRollover(mysql As MySQLClass, currentUser As String)
         Try
             Dim activeCycle = mysql.GetConfigValue("ActiveCycle")
-            Dim todayNaturalCycle = GetNaturalCycleNameForDate(DateTime.Today, mysql)
-
+            
             If String.IsNullOrEmpty(activeCycle) Then
+                Dim todayNaturalCycle = GetNaturalCycleNameForDate(DateTime.Today, mysql)
                 mysql.SetConfigValue("ActiveCycle", todayNaturalCycle)
                 Return
             End If
 
-            If activeCycle <> todayNaturalCycle Then
-                ' Perform rollover. Wait to not block UI? 
-                ' This could take a moment, but it's safe to run synchronously on load or in a task.
-                PerformRollover(activeCycle, todayNaturalCycle, mysql, If(currentUser, "System"))
+            ' Determine the date range of the currently active cycle
+            Dim dateRange = GetCycleDateRange(activeCycle, mysql)
+            Dim cycleEndDate = dateRange.Item2.Date
+
+            ' Automated rollover should ONLY trigger if today's date has strictly
+            ' passed the current active cycle's end date (i.e. cycle has officially expired).
+            ' It will never roll backward into a past cycle or undo manual admin rollovers.
+            If DateTime.Today > cycleEndDate Then
+                Dim nextCycle = GetNextCycleName(activeCycle, mysql)
+                If Not String.IsNullOrEmpty(nextCycle) AndAlso nextCycle <> "Next Cycle" Then
+                    PerformRollover(activeCycle, nextCycle, mysql, If(currentUser, "System"))
+                End If
             End If
         Catch ex As Exception
             Console.WriteLine("Auto Rollover Error: " & ex.Message)
@@ -159,11 +247,16 @@ Public Class CycleManager
 
     Public Shared Sub CheckForUpcomingRolloverWarning(mysql As MySQLClass)
         Try
-            Dim todayNaturalCycle = GetNaturalCycleNameForDate(DateTime.Today, mysql)
-            Dim tomorrowNaturalCycle = GetNaturalCycleNameForDate(DateTime.Today.AddDays(1), mysql)
+            Dim activeCycle = mysql.GetConfigValue("ActiveCycle")
+            If String.IsNullOrEmpty(activeCycle) Then Return
 
-            If todayNaturalCycle <> tomorrowNaturalCycle Then
-                MessageBox.Show($"Notice: The automated cycle change to {tomorrowNaturalCycle} will occur tomorrow. Please ensure all records are updated today.", "Upcoming Cycle Change", MessageBoxButton.OK, MessageBoxImage.Information)
+            Dim dateRange = GetCycleDateRange(activeCycle, mysql)
+            Dim cycleEndDate = dateRange.Item2.Date
+
+            ' If today is the last day of the active cycle (tomorrow is past cycleEndDate)
+            If DateTime.Today.AddDays(1) > cycleEndDate AndAlso DateTime.Today <= cycleEndDate Then
+                Dim nextCycle = GetNextCycleName(activeCycle, mysql)
+                MessageBox.Show($"Notice: The automated cycle change to {nextCycle} will occur tomorrow. Please ensure all records are updated today.", "Upcoming Cycle Change", MessageBoxButton.OK, MessageBoxImage.Information)
             End If
         Catch ex As Exception
             Console.WriteLine("Warning Check Error: " & ex.Message)

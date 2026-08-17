@@ -30,9 +30,10 @@ Class MainWindow
         BackendManager.StartRfidBackend()
     End Sub
 
-    ''' <summary>Stop the API server cleanly when the window is closing.</summary>
+    ''' <summary>Stop the API server and backend cleanly when the window is closing.</summary>
     Private Sub MainWindow_Closing(sender As Object, e As System.ComponentModel.CancelEventArgs) Handles MyBase.Closing
         _apiServer.Stop()
+        BackendManager.StopRfidBackend()
     End Sub
 
     Private Sub BtnLogout_Click(sender As Object, e As RoutedEventArgs)

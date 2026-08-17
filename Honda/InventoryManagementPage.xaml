@@ -3,14 +3,52 @@
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
       xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" 
       xmlns:d="http://schemas.microsoft.com/expression/blend/2008" 
+      xmlns:local="clr-namespace:Honda"
+      xmlns:lvc="clr-namespace:LiveChartsCore.SkiaSharpView.WPF;assembly=LiveChartsCore.SkiaSharpView.WPF"
       mc:Ignorable="d" 
-      d:DesignHeight="600" d:DesignWidth="1000"
+      d:DesignHeight="700" d:DesignWidth="1200"
       Title="Inventory Management"
       Background="#F1F5F9"
       UseLayoutRounding="True"
       TextOptions.TextFormattingMode="Display">
 
     <Page.Resources>
+        <Style x:Key="SegmentedRadioButtonStyle" TargetType="RadioButton">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="#64748B" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Padding" Value="12,6" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border Background="{TemplateBinding Background}" 
+                                BorderBrush="{TemplateBinding BorderBrush}" 
+                                BorderThickness="{TemplateBinding BorderThickness}" 
+                                CornerRadius="4" x:Name="border">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Foreground" Value="#1E293B" />
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="border" Property="Background" Value="White" />
+                                <Setter TargetName="border" Property="Effect">
+                                    <Setter.Value>
+                                        <DropShadowEffect BlurRadius="4" ShadowDepth="1" Opacity="0.1" />
+                                    </Setter.Value>
+                                </Setter>
+                                <Setter Property="Foreground" Value="#0263E0" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <Style x:Key="TabButtonStyle" TargetType="Button">
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="Foreground" Value="#64748B" />
@@ -173,7 +211,7 @@
             <Setter Property="Foreground" Value="#1E293B" />
             <Style.Triggers>
                 <Trigger Property="IsMouseOver" Value="True">
-                    <Setter Property="Background" Value="#F1F5F9" />
+                    <Setter Property="Background" Value="#CBD5E1" />
                 </Trigger>
                 <MultiTrigger>
                     <MultiTrigger.Conditions>
@@ -184,6 +222,11 @@
                     <Setter Property="Foreground" Value="White" />
                 </MultiTrigger>
             </Style.Triggers>
+        </Style>
+
+        <Style x:Key="ColoredRowStyle" TargetType="DataGridRow" BasedOn="{StaticResource {x:Type DataGridRow}}">
+            <Setter Property="Background" Value="{Binding RowBgColor, FallbackValue=White, TargetNullValue=White}" />
+            <Setter Property="Foreground" Value="{Binding RowFgColor, FallbackValue=#1E293B, TargetNullValue=#1E293B}" />
         </Style>
 
         <Style x:Key="DataGridCellTextBlockStyle" TargetType="TextBlock">
@@ -381,10 +424,12 @@
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <StackPanel Grid.Column="0" Orientation="Horizontal">
-                <Button Content="Inventory audit" Style="{StaticResource TabButtonStyle}" Tag="Selected" Name="BtnAudit" Click="TabButton_Click" />
+                <Button Content="Inventory audit" Style="{StaticResource TabButtonStyle}" Tag="Selected" Name="BtnInventoryAudit" Click="TabButton_Click" />
+                <Button Content="Audit Dashboard" Style="{StaticResource TabButtonStyle}" Name="BtnAuditDashboard" Click="TabButton_Click" />
                 <Button Content="Bulk Search" Style="{StaticResource TabButtonStyle}" Name="BtnBulk" Click="TabButton_Click" />
                 <Button Content="Exclusion List" Style="{StaticResource TabButtonStyle}" Name="BtnExclusion" Click="TabButton_Click" />
                 <Button Content="Spare" Style="{StaticResource TabButtonStyle}" Name="BtnSpare" Click="TabButton_Click" />
+                <Button Content="Audit" Style="{StaticResource TabButtonStyle}" Name="BtnAudit" Click="TabButton_Click" />
             </StackPanel>
             <Button Grid.Column="1" Content="Pull Up" Style="{StaticResource TabButtonStyle}" Background="White" Foreground="#1E293B" Name="BtnPullUpToggle" Click="BtnPullUpToggle_Click" Margin="0,0,0,0" />
         </Grid>
@@ -395,8 +440,421 @@
                 <DropShadowEffect BlurRadius="10" ShadowDepth="1" Opacity="0.03" />
             </Border.Effect>
             <Grid x:Name="ContentArea" Margin="20">
-                <!-- Inventory Audit View -->
-                <Grid x:Name="AuditView" Visibility="Visible">
+                <!-- New Inventory Audit View -->
+                <Grid x:Name="InventoryAuditView" Visibility="Visible">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" /> <!-- Toolbar / Filters -->
+                        <RowDefinition Height="Auto" /> <!-- Scan Feedback Status Banner -->
+                        <RowDefinition Height="*" />    <!-- DataGrid -->
+                    </Grid.RowDefinitions>
+
+                    <!-- Top Bar: Control No Search, Cycle Selection, Scanner, Filters, Export, Clear -->
+                    <Grid Grid.Row="0" Margin="0,0,0,16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <!-- Left: Search Box, Cycle & USB/RFID Scan -->
+                        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                            <StackPanel Orientation="Vertical" Margin="0,0,12,0">
+                                <TextBlock Text="Control No" FontSize="12" Foreground="#64748B" Margin="2,0,0,4" FontWeight="SemiBold" />
+                                <Border Background="White" CornerRadius="6" BorderBrush="#CBD5E1" BorderThickness="1" Height="36" Width="180">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox x:Name="TxtAuditControlNo" BorderThickness="0" Background="Transparent" VerticalContentAlignment="Center" Padding="8,0" FontSize="13" KeyDown="TxtAuditControlNo_KeyDown" />
+                                        <Button Grid.Column="1" x:Name="BtnAuditControlSearch" Content="🔍" Width="30" Height="34" Background="Transparent" BorderThickness="0" Cursor="Hand" Click="BtnAuditControlSearch_Click" ToolTip="Search Control No" />
+                                    </Grid>
+                                </Border>
+                            </StackPanel>
+
+                            <StackPanel Orientation="Vertical" Margin="0,0,12,0">
+                                <TextBlock Text="Cycle" FontSize="12" Foreground="#64748B" Margin="2,0,0,4" FontWeight="SemiBold" />
+                                <ComboBox x:Name="ComboAuditCycle" Width="180" Height="36" VerticalAlignment="Center" SelectionChanged="ComboAuditCycle_SelectionChanged" />
+                            </StackPanel>
+
+                            <!-- Scan Controls (USB Scan / RFID Gun Scan / Submit / Scan No Badge) -->
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom" Margin="12,0,12,0" Height="36">
+                                <RadioButton x:Name="RbInventoryAuditUSB" Content="USB Scan" GroupName="InventoryAuditScanMode" Margin="0,0,15,0" FontWeight="SemiBold" Foreground="#475569" VerticalAlignment="Center"/>
+                                <RadioButton x:Name="RbInventoryAuditGun" Content="RFID Gun Scan" IsChecked="True" GroupName="InventoryAuditScanMode" Margin="0,0,15,0" FontWeight="SemiBold" Foreground="#475569" VerticalAlignment="Center"/>
+                                <Button x:Name="BtnInventoryAuditScan" Content="Scan" Width="100" Height="36" Style="{StaticResource PrimaryButtonStyle}" Click="BtnInventoryAuditScan_Click" />
+                                <Button x:Name="BtnInventoryAuditSubmit" Content="Submit Scan Data" Height="36" Padding="14,0" Background="#16A34A" Foreground="White" BorderThickness="0" FontWeight="SemiBold" Cursor="Hand" Margin="8,0,0,0" Click="BtnInventoryAuditSubmit_Click">
+                                    <Button.Resources>
+                                        <Style TargetType="Border">
+                                            <Setter Property="CornerRadius" Value="4"/>
+                                        </Style>
+                                    </Button.Resources>
+                                </Button>
+
+                                <!-- Active Scan No Badge / Label -->
+                                <Border x:Name="BadgeAuditScanNo" Background="#EFF6FF" BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="6" Padding="12,4" Margin="14,0,0,0" VerticalAlignment="Center" Height="36">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock Text="📋 " FontSize="12" VerticalAlignment="Center" />
+                                        <TextBlock x:Name="TxtAuditScanNoLabel" Text="August, Scan : 1" FontSize="13" FontWeight="Bold" Foreground="#1D4ED8" VerticalAlignment="Center" />
+                                        <Border x:Name="BadgeAuditScanStatusPill" Background="#DBEAFE" CornerRadius="4" Padding="6,2" Margin="8,0,0,0" VerticalAlignment="Center">
+                                            <TextBlock x:Name="TxtAuditScanStatusBadge" Text="Ready" FontSize="11" FontWeight="Bold" Foreground="#1E40AF" VerticalAlignment="Center" />
+                                        </Border>
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+                        </StackPanel>
+
+                        <!-- Right: Export CSV -->
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Bottom">
+                            <Button x:Name="BtnAuditExportCsv" Content="Export CSV" Width="100" Height="36" Background="White" Foreground="#334155" BorderBrush="#CBD5E1" BorderThickness="1" FontWeight="SemiBold" Cursor="Hand" Click="BtnAuditExportCsv_Click" />
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- DataGrid Table -->
+                    <DataGrid Grid.Row="2" x:Name="DgInventoryAudit" AutoGenerateColumns="True" CanUserAddRows="False" IsReadOnly="True" GridLinesVisibility="Horizontal" HeadersVisibility="Column" HorizontalGridLinesBrush="#E2E8F0" RowHeight="38" Background="White" BorderThickness="1" BorderBrush="#E2E8F0" EnableRowVirtualization="True" EnableColumnVirtualization="True" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" ScrollViewer.CanContentScroll="True" AutoGeneratingColumn="DgInventoryAudit_AutoGeneratingColumn">
+                        <DataGrid.ColumnHeaderStyle>
+                            <Style TargetType="DataGridColumnHeader">
+                                <Setter Property="Background" Value="#F8FAFC" />
+                                <Setter Property="Foreground" Value="#475569" />
+                                <Setter Property="FontWeight" Value="Bold" />
+                                <Setter Property="Height" Value="40" />
+                                <Setter Property="Padding" Value="10,0" />
+                                <Setter Property="BorderBrush" Value="#E2E8F0" />
+                                <Setter Property="BorderThickness" Value="0,0,1,1" />
+                            </Style>
+                        </DataGrid.ColumnHeaderStyle>
+                    </DataGrid>
+                </Grid>
+
+                <!-- Audit Dashboard View -->
+                <Grid x:Name="AuditDashboardView" Visibility="Collapsed">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel Margin="0,0,10,20">
+                            <!-- Header Section: Title & Live Scanning Indicator -->
+                            <Grid Margin="0,0,0,16">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+
+                                <!-- Left: Title & Subtitle -->
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                    <TextBlock Text="Inventory Audit Dashboard" FontSize="20" FontWeight="Bold" Foreground="#1E293B" />
+                                    <TextBlock Text="Executive compliance overview, verification velocity, and risk analysis for active inventory." Foreground="#64748B" FontSize="13" Margin="0,3,0,0" />
+                                </StackPanel>
+
+                                <!-- Right: Live Session & Stop Button neatly enclosed together -->
+                                <Border Grid.Column="1" x:Name="BadgeAuditDashLiveScanning" Background="#F0FDF4" BorderBrush="#86EFAC" BorderThickness="1" CornerRadius="8" Padding="12,6" VerticalAlignment="Center" Visibility="Collapsed">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Ellipse Width="9" Height="9" Fill="#16A34A" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                        <StackPanel Orientation="Vertical" VerticalAlignment="Center" Margin="0,0,14,0">
+                                            <TextBlock Text="LIVE SCANNING ACTIVE" FontSize="11" FontWeight="Bold" Foreground="#166534"/>
+                                            <TextBlock Text="Streaming tags in real-time" FontSize="10" Foreground="#15803D"/>
+                                        </StackPanel>
+                                        <Button x:Name="BtnAuditDashStopScan" Content="Stop Scan" Width="85" Height="30" Background="#DC2626" Foreground="White" BorderThickness="0" FontWeight="Bold" FontSize="12" Cursor="Hand" VerticalAlignment="Center" Click="BtnAuditDashStopScan_Click">
+                                            <Button.Resources>
+                                                <Style TargetType="Border">
+                                                    <Setter Property="CornerRadius" Value="6"/>
+                                                </Style>
+                                            </Button.Resources>
+                                        </Button>
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
+
+                            <!-- Filters & Actions Toolbar Card -->
+                            <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="12,8" Margin="0,0,0,20">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <!-- Left: Filters (Cycle, Month, Dept) -->
+                                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <!-- Cycle Filter -->
+                                        <StackPanel Orientation="Horizontal" Margin="0,0,16,0" VerticalAlignment="Center">
+                                            <TextBlock Text="Cycle:" FontWeight="SemiBold" Foreground="#64748B" FontSize="13" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                            <ComboBox x:Name="ComboAuditDashCycle" Width="180" Height="34" SelectionChanged="ComboAuditDashFilter_SelectionChanged" />
+                                        </StackPanel>
+
+                                        <!-- Month Filter -->
+                                        <StackPanel Orientation="Horizontal" Margin="0,0,16,0" VerticalAlignment="Center">
+                                            <TextBlock Text="Month:" FontWeight="SemiBold" Foreground="#64748B" FontSize="13" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                            <ComboBox x:Name="ComboAuditDashMonth" Width="130" Height="34" SelectionChanged="ComboAuditDashFilter_SelectionChanged" />
+                                        </StackPanel>
+
+                                        <!-- Department Filter -->
+                                        <StackPanel Orientation="Horizontal" Margin="0,0,16,0" VerticalAlignment="Center">
+                                            <TextBlock Text="Dept:" FontWeight="SemiBold" Foreground="#64748B" FontSize="13" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                            <ComboBox x:Name="ComboAuditDashDept" Width="150" Height="34" SelectionChanged="ComboAuditDashFilter_SelectionChanged" />
+                                        </StackPanel>
+                                    </StackPanel>
+
+                                    <!-- Right: Actions (Refresh, Export CSV) -->
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Button x:Name="BtnRefreshAuditDash" Content="Refresh" Width="85" Height="34" Margin="0,0,8,0" Style="{StaticResource OutlineButtonStyle}" Click="BtnRefreshAuditDash_Click" />
+                                        <Button x:Name="BtnExportAuditDashCsv" Content="Export CSV" Width="95" Height="34" Background="White" Foreground="#334155" BorderBrush="#CBD5E1" BorderThickness="1" FontWeight="SemiBold" Cursor="Hand" Click="BtnExportAuditDashCsv_Click">
+                                            <Button.Resources>
+                                                <Style TargetType="Border">
+                                                    <Setter Property="CornerRadius" Value="6"/>
+                                                </Style>
+                                            </Button.Resources>
+                                        </Button>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+
+                            <!-- KPI Summary Cards Grid -->
+                            <Grid Margin="0,0,0,24">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="1*" />
+                                    <ColumnDefinition Width="16" />
+                                    <ColumnDefinition Width="1*" />
+                                    <ColumnDefinition Width="16" />
+                                    <ColumnDefinition Width="1*" />
+                                    <ColumnDefinition Width="16" />
+                                    <ColumnDefinition Width="1.1*" />
+                                    <ColumnDefinition Width="16" />
+                                    <ColumnDefinition Width="1*" />
+                                </Grid.ColumnDefinitions>
+
+                                <!-- Card 1: Total Auditable Inventory -->
+                                <Border Grid.Column="0" Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="16">
+                                    <Border.Effect>
+                                        <DropShadowEffect BlurRadius="8" ShadowDepth="1" Opacity="0.04" />
+                                    </Border.Effect>
+                                    <StackPanel>
+                                        <TextBlock Text="TOTAL AUDITABLE" FontSize="11" FontWeight="Bold" Foreground="#64748B" />
+                                        <TextBlock Text="{Binding TotalAuditableCount}" FontSize="26" FontWeight="Bold" Foreground="#1E293B" Margin="0,6,0,2" />
+                                        <TextBlock Text="Received tools in cycle" FontSize="11" Foreground="#94A3B8" />
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Card 2: Verified / Available -->
+                                <Border Grid.Column="2" Background="White" BorderBrush="#DCFCE7" BorderThickness="1" CornerRadius="8" Padding="16">
+                                    <Border.Effect>
+                                        <DropShadowEffect BlurRadius="8" ShadowDepth="1" Opacity="0.04" />
+                                    </Border.Effect>
+                                    <StackPanel>
+                                        <TextBlock Text="PHYSICALLY VERIFIED" FontSize="11" FontWeight="Bold" Foreground="#16A34A" />
+                                        <TextBlock Text="{Binding AvailableCount}" FontSize="26" FontWeight="Bold" Foreground="#16A34A" Margin="0,6,0,2" />
+                                        <TextBlock Text="Available on shop floor" FontSize="11" Foreground="#22C55E" />
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Card 3: Missing / Not Available -->
+                                <Border Grid.Column="4" Background="White" BorderBrush="#FEE2E2" BorderThickness="1" CornerRadius="8" Padding="16">
+                                    <Border.Effect>
+                                        <DropShadowEffect BlurRadius="8" ShadowDepth="1" Opacity="0.04" />
+                                    </Border.Effect>
+                                    <StackPanel>
+                                        <TextBlock Text="MISSING / NOT AVAILABLE" FontSize="11" FontWeight="Bold" Foreground="#DC2626" />
+                                        <TextBlock Text="{Binding NotAvailableCount}" FontSize="26" FontWeight="Bold" Foreground="#DC2626" Margin="0,6,0,2" />
+                                        <TextBlock Text="Unverified or misplaced" FontSize="11" Foreground="#EF4444" />
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Card 4: High-Risk Missing (Calibrated) -->
+                                <Border Grid.Column="6" Background="#FFFBEB" BorderBrush="#FDE68A" BorderThickness="1" CornerRadius="8" Padding="16">
+                                    <Border.Effect>
+                                        <DropShadowEffect BlurRadius="8" ShadowDepth="1" Opacity="0.06" />
+                                    </Border.Effect>
+                                    <StackPanel>
+                                        <TextBlock Text="MISSING CALIBRATED" FontSize="11" FontWeight="Bold" Foreground="#B45309" />
+                                        <TextBlock Text="{Binding HighRiskMissingCalibratedCount}" FontSize="26" FontWeight="Bold" Foreground="#D97706" Margin="0,6,0,2" />
+                                        <TextBlock Text="Calibrated but Not Available" FontSize="11" Foreground="#B45309" FontWeight="SemiBold" />
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Card 5: Audit Completion Rate -->
+                                <Border Grid.Column="8" Background="White" BorderBrush="#DBEAFE" BorderThickness="1" CornerRadius="8" Padding="16">
+                                    <Border.Effect>
+                                        <DropShadowEffect BlurRadius="8" ShadowDepth="1" Opacity="0.04" />
+                                    </Border.Effect>
+                                    <StackPanel>
+                                        <TextBlock Text="AUDIT PROGRESS" FontSize="11" FontWeight="Bold" Foreground="#2563EB" />
+                                        <TextBlock Text="{Binding CompletionRatePercent, StringFormat={}{0:F1}%}" FontSize="26" FontWeight="Bold" Foreground="#0263E0" Margin="0,6,0,2" />
+                                        <TextBlock Text="Overall verification rate" FontSize="11" Foreground="#3B82F6" />
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
+
+                            <!-- Row 1 Charts: Audit Status Donut & Monthly Audit Trend Line Chart -->
+                            <Grid MinHeight="340" Margin="0,0,0,20">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="1*" />
+                                    <ColumnDefinition Width="20" />
+                                    <ColumnDefinition Width="1.5*" />
+                                </Grid.ColumnDefinitions>
+
+                                <!-- Overall Physical Status Donut -->
+                                <Border Grid.Column="0" Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="16" Height="340">
+                                    <Grid>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="*" />
+                                        </Grid.RowDefinitions>
+                                        <TextBlock Grid.Row="0" Text="Physical Audit Status Breakdown" FontWeight="Bold" FontSize="15" Foreground="#1E293B" Margin="0,0,0,10" />
+                                        <lvc:PieChart Grid.Row="1" Series="{Binding StatusPieSeries}" InitialRotation="-90" MaxAngle="360" LegendPosition="Bottom" AnimationsSpeed="00:00:00" />
+                                    </Grid>
+                                </Border>
+
+                                <!-- Monthly Audit Verification Trend Line Chart -->
+                                <Border Grid.Column="2" Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="16" Height="340">
+                                    <Grid>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="*" />
+                                        </Grid.RowDefinitions>
+                                        <TextBlock Grid.Row="0" Text="Month-over-Month Audit Progress Trend" FontWeight="Bold" FontSize="15" Foreground="#1E293B" Margin="0,0,0,10" />
+                                        <lvc:CartesianChart Grid.Row="1" Series="{Binding MonthlyTrendSeries}" XAxes="{Binding MonthlyTrendXAxes}" YAxes="{Binding MonthlyTrendYAxes}" LegendPosition="Top" LegendTextSize="12" AnimationsSpeed="00:00:00" />
+                                    </Grid>
+                                </Border>
+                            </Grid>
+
+                            <!-- Row 2 Charts: Department Wise Stacked Bar & Gauge Type Breakdown -->
+                            <Grid MinHeight="350" Margin="0,0,0,20">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="1.4*" />
+                                    <ColumnDefinition Width="20" />
+                                    <ColumnDefinition Width="1*" />
+                                </Grid.ColumnDefinitions>
+
+                                <!-- Department Wise Physical Compliance Chart -->
+                                <Border Grid.Column="0" Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="16" Height="350">
+                                    <Grid>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="*" />
+                                        </Grid.RowDefinitions>
+
+                                        <Grid Grid.Row="0" Margin="0,0,0,10">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                                <TextBlock Text="Department-Wise Physical Verification" FontWeight="Bold" FontSize="15" Foreground="#1E293B" />
+                                            </StackPanel>
+
+                                            <!-- Toggle Buttons -->
+                                            <Border Grid.Column="1" Background="#F1F5F9" CornerRadius="6" BorderBrush="#E2E8F0" BorderThickness="1" Padding="2" VerticalAlignment="Center">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <RadioButton x:Name="RbAuditDeptTop12" Content="Top 12" GroupName="AuditDeptFilter" IsChecked="True" Checked="RbAuditDeptFilter_Checked"
+                                                                 Style="{StaticResource SegmentedRadioButtonStyle}" />
+                                                    <RadioButton x:Name="RbAuditDeptAll" Content="All departments" GroupName="AuditDeptFilter" Checked="RbAuditDeptFilter_Checked"
+                                                                 Style="{StaticResource SegmentedRadioButtonStyle}" />
+                                                </StackPanel>
+                                            </Border>
+                                        </Grid>
+
+                                        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                            <lvc:CartesianChart x:Name="AuditDeptChart" Series="{Binding DepartmentSeries}" XAxes="{Binding DepartmentXAxes}" YAxes="{Binding DepartmentYAxes}" LegendPosition="Top" LegendTextSize="12" MinHeight="270" AnimationsSpeed="00:00:00" />
+                                        </ScrollViewer>
+                                    </Grid>
+                                </Border>
+
+                                <!-- Gauge / Instrument Type Breakdown Chart -->
+                                <Border Grid.Column="2" Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="16" Height="350">
+                                    <Grid>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="*" />
+                                        </Grid.RowDefinitions>
+
+                                        <Grid Grid.Row="0" Margin="0,0,0,10">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                                <TextBlock Text="Audit Status by Gauge / Tool Type" FontWeight="Bold" FontSize="15" Foreground="#1E293B" />
+                                            </StackPanel>
+
+                                            <!-- Toggle Buttons -->
+                                            <Border Grid.Column="1" Background="#F1F5F9" CornerRadius="6" BorderBrush="#E2E8F0" BorderThickness="1" Padding="2" VerticalAlignment="Center">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <RadioButton x:Name="RbAuditGaugeTop12" Content="Top 12" GroupName="AuditGaugeFilter" IsChecked="True" Checked="RbAuditGaugeFilter_Checked"
+                                                                 Style="{StaticResource SegmentedRadioButtonStyle}" />
+                                                    <RadioButton x:Name="RbAuditGaugeAll" Content="All types" GroupName="AuditGaugeFilter" Checked="RbAuditGaugeFilter_Checked"
+                                                                 Style="{StaticResource SegmentedRadioButtonStyle}" />
+                                                </StackPanel>
+                                            </Border>
+                                        </Grid>
+
+                                        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                            <lvc:CartesianChart x:Name="AuditGaugeTypeChart" Series="{Binding GaugeTypeSeries}" XAxes="{Binding GaugeTypeXAxes}" YAxes="{Binding GaugeTypeYAxes}" LegendPosition="Top" LegendTextSize="12" MinHeight="270" AnimationsSpeed="00:00:00" />
+                                        </ScrollViewer>
+                                    </Grid>
+                                </Border>
+                            </Grid>
+
+                            <!-- Row 3 Data Tables: Urgent Action Missing Calibrated Tools & Department Leaderboard -->
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="1.3*" />
+                                    <ColumnDefinition Width="20" />
+                                    <ColumnDefinition Width="1*" />
+                                </Grid.ColumnDefinitions>
+
+                                <!-- Table 1: Urgent Attention Missing Calibrated Tools -->
+                                <Border Grid.Column="0" Background="White" BorderBrush="#FDE68A" BorderThickness="1" CornerRadius="8" Padding="18">
+                                    <StackPanel>
+                                        <Grid Margin="0,0,0,12">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0">
+                                                <TextBlock Text="Missing Calibrated Instruments" FontWeight="Bold" FontSize="15" Foreground="#B45309" />
+                                                <TextBlock Text="Calibrated instruments marked 'Not Available' during audit" FontSize="12" Foreground="#92400E" Margin="0,2,0,0" />
+                                            </StackPanel>
+                                            <Border Grid.Column="1" Background="#FEF3C7" CornerRadius="12" Padding="10,3" VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding MissingCalibratedTools.Count, StringFormat='{}{0} instruments'}" FontSize="12" FontWeight="Bold" Foreground="#B45309" />
+                                            </Border>
+                                        </Grid>
+
+                                        <DataGrid ItemsSource="{Binding MissingCalibratedTools}" AutoGenerateColumns="False" IsReadOnly="True" Style="{StaticResource AuditDataGridStyle}" MaxHeight="300">
+                                            <DataGrid.Columns>
+                                                <DataGridTemplateColumn Header="Control No" Width="120">
+                                                    <DataGridTemplateColumn.CellTemplate>
+                                                        <DataTemplate>
+                                                            <Button Content="{Binding ControlNo}" Click="ControlNo_Click" Style="{StaticResource TextLinkButtonStyle}" Margin="12,0" />
+                                                        </DataTemplate>
+                                                    </DataGridTemplateColumn.CellTemplate>
+                                                </DataGridTemplateColumn>
+                                                <DataGridTextColumn Header="Gauge Type" Binding="{Binding InstrumentName}" Width="*" ElementStyle="{StaticResource DataGridCellTextBlockStyle}" />
+                                                <DataGridTextColumn Header="Department" Binding="{Binding Department}" Width="130" ElementStyle="{StaticResource DataGridCellTextBlockStyle}" />
+                                                <DataGridTextColumn Header="Calib Date" Binding="{Binding CalibratedDate}" Width="110" ElementStyle="{StaticResource DataGridCellTextBlockStyle}" />
+                                                <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="100" ElementStyle="{StaticResource DataGridCellTextBlockStyle}" />
+                                            </DataGrid.Columns>
+                                        </DataGrid>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Table 2: Department Compliance Summary -->
+                                <Border Grid.Column="2" Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="18">
+                                    <StackPanel>
+                                        <TextBlock Text="Department Verification Summary" FontWeight="Bold" FontSize="15" Foreground="#1E293B" Margin="0,0,0,2" />
+                                        <TextBlock Text="Compliance and availability metrics by department" FontSize="12" Foreground="#64748B" Margin="0,0,0,12" />
+
+                                        <DataGrid ItemsSource="{Binding DepartmentSummaryList}" AutoGenerateColumns="False" IsReadOnly="True" Style="{StaticResource AuditDataGridStyle}" MaxHeight="300">
+                                            <DataGrid.Columns>
+                                                <DataGridTextColumn Header="Department" Binding="{Binding DepartmentName}" Width="*" ElementStyle="{StaticResource DataGridCellTextBlockStyle}" />
+                                                <DataGridTextColumn Header="Total" Binding="{Binding TotalCount}" Width="65" ElementStyle="{StaticResource DataGridCellTextBlockStyle}" />
+                                                <DataGridTextColumn Header="Available" Binding="{Binding AvailableCount}" Width="75" ElementStyle="{StaticResource DataGridCellTextBlockStyle}" />
+                                                <DataGridTextColumn Header="Missing" Binding="{Binding NotAvailableCount}" Width="70" ElementStyle="{StaticResource DataGridCellTextBlockStyle}" />
+                                                <DataGridTextColumn Header="Rate" Binding="{Binding CompletionRate}" Width="70" ElementStyle="{StaticResource DataGridCellTextBlockStyle}" />
+                                            </DataGrid.Columns>
+                                        </DataGrid>
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Grid>
+
+                <!-- Inventory Audit View (Renamed Audit View) -->
+                <Grid x:Name="AuditView" Visibility="Collapsed">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" /> <!-- Title/Description -->
                         <RowDefinition Height="Auto" /> <!-- Filters/Toolbar -->
@@ -426,10 +884,6 @@
                             <ComboBox x:Name="ComboColor" Width="120" SelectionChanged="FilterComboBox_SelectionChanged" VerticalAlignment="Center" />
                         </StackPanel>
 
-                        <StackPanel Orientation="Horizontal" Margin="0,0,16,8">
-                            <TextBlock Text="Status:" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,10,0" Foreground="#64748B" />
-                            <ComboBox x:Name="ComboStatus" Width="120" SelectionChanged="FilterComboBox_SelectionChanged" VerticalAlignment="Center" />
-                        </StackPanel>
 
                         <StackPanel Orientation="Horizontal" Margin="0,0,16,8">
                             <TextBlock Text="Calibration Status:" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,10,0" Foreground="#64748B" />
@@ -531,7 +985,7 @@
 
                     <!-- Data Table -->
                     <Border Grid.Row="3" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8">
-                        <DataGrid x:Name="AuditDataGrid" Style="{StaticResource AuditDataGridStyle}">
+                        <DataGrid x:Name="AuditDataGrid" Style="{StaticResource AuditDataGridStyle}" RowStyle="{StaticResource ColoredRowStyle}">
                             <DataGrid.Columns>
                                 <DataGridTextColumn Header="Instrument Name" Binding="{Binding instrument_name}" Width="180" ElementStyle="{StaticResource DataGridCellTextBlockStyle}" />
                                 <DataGridTemplateColumn Header="Control No" Width="130">
@@ -1030,18 +1484,24 @@
                     </StackPanel>
 
                     <Border Grid.Row="2" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8">
-                        <DataGrid x:Name="SpareDataGrid" Style="{StaticResource AuditDataGridStyle}">
+                        <DataGrid x:Name="SpareDataGrid" Style="{StaticResource AuditDataGridStyle}" MouseDoubleClick="SpareDataGrid_MouseDoubleClick">
                             <DataGrid.RowStyle>
                                 <Style TargetType="DataGridRow" BasedOn="{StaticResource {x:Type DataGridRow}}">
                                     <Style.Triggers>
-                                        <DataTrigger Binding="{Binding Found}" Value="Yes">
-                                            <Setter Property="Background" Value="#DCFCE7" /> <!-- Light Green -->
-                                        </DataTrigger>
                                         <DataTrigger Binding="{Binding Found}" Value="No">
                                             <Setter Property="Background" Value="#FEE2E2" /> <!-- Light Red -->
                                         </DataTrigger>
+                                        <DataTrigger Binding="{Binding RfidTag}" Value="">
+                                            <Setter Property="Background" Value="#E2E8F0" /> <!-- Grey for missing tag -->
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding RfidTag}" Value="{x:Null}">
+                                            <Setter Property="Background" Value="#E2E8F0" /> <!-- Grey for missing tag -->
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding Found}" Value="Yes">
+                                            <Setter Property="Background" Value="#DCFCE7" /> <!-- Light Green -->
+                                        </DataTrigger>
                                         <Trigger Property="IsMouseOver" Value="True">
-                                            <Setter Property="Background" Value="#F1F5F9" />
+                                            <Setter Property="Background" Value="#CBD5E1" />
                                         </Trigger>
                                     </Style.Triggers>
                                 </Style>
