@@ -42,10 +42,14 @@ Public Class AddEditCalibrationMappingWindow
             ComboGroupCode.ItemsSource = groupCodes
             If groupCodes.Count > 0 Then ComboGroupCode.SelectedIndex = 0
 
-            ' Fetch Calibration Categories
+            ' Fetch Calibration Categories (Auto-Detect)
             Dim categories = _mySql.GetCategoriesForType(selectedType)
             ComboRange.ItemsSource = categories
-            _matchedFormName = ""
+            If categories.Count > 0 Then
+                ComboRange.SelectedIndex = 0
+            Else
+                _matchedFormName = ""
+            End If
         End If
     End Sub
 
@@ -82,16 +86,20 @@ Public Class AddEditCalibrationMappingWindow
             ' Set Group Codes
             Dim groupCodes = _mySql.GetGroupCodes(cat, typeName)
             ComboGroupCode.ItemsSource = groupCodes
-            ComboGroupCode.Text = row("prefix").ToString() ' Use Text for ComboBox (could be editable or not)
+            ComboGroupCode.Text = row("prefix").ToString()
 
             ' Set Calibration Categories
             Dim categories = _mySql.GetCategoriesForType(typeName)
             ComboRange.ItemsSource = categories
             Dim calibCategory = row("calibration_category").ToString()
-            ComboRange.SelectedItem = calibCategory
+            If Not String.IsNullOrEmpty(calibCategory) Then
+                ComboRange.SelectedItem = calibCategory
+            ElseIf categories.Count > 0 Then
+                ComboRange.SelectedIndex = 0
+            End If
 
             ' Form Name (Background)
-            _matchedFormName = _mySql.GetFormByCalibrationCategory(typeName, calibCategory)
+            _matchedFormName = _mySql.GetFormByCalibrationCategory(typeName, If(ComboRange.SelectedItem IsNot Nothing, ComboRange.SelectedItem.ToString(), calibCategory))
 
         Finally
             _isLoading = False
@@ -109,6 +117,10 @@ Public Class AddEditCalibrationMappingWindow
         Dim typeName = ComboTypeName.SelectedItem.ToString()
         Dim prefix = ComboGroupCode.Text
         Dim sizeRange = ComboRange.SelectedItem.ToString()
+
+        If String.IsNullOrEmpty(_matchedFormName) Then
+            _matchedFormName = _mySql.GetFormByCalibrationCategory(typeName, sizeRange)
+        End If
         Dim formName = _matchedFormName
 
         Dim success As Boolean = False

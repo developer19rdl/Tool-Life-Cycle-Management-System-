@@ -171,8 +171,16 @@
 
                     <TextBlock Grid.Row="4" Grid.Column="3" Text="Calibration master:" />
                     <Grid Grid.Row="4" Grid.Column="4">
-                        <Button x:Name="BtnBrowseMaster" Content="..." Width="60" Height="26" HorizontalAlignment="Left" />
+                        <Button x:Name="BtnBrowseMaster" Content="..." Width="60" Height="26" HorizontalAlignment="Left" Click="BtnBrowseMaster_Click" />
                     </Grid>
+
+                    <TextBlock Grid.Row="4" Grid.Column="6" Text="Document:" VerticalAlignment="Center" />
+                    <StackPanel Grid.Row="4" Grid.Column="7" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button x:Name="BtnBrowseDoc" Content="..." Width="36" Height="26" ToolTip="Attach Calibration Report/Document" Click="BtnBrowseDoc_Click" Margin="0,0,6,0" />
+                        <TextBlock x:Name="TxtDocName" Text="" TextTrimming="CharacterEllipsis" MaxWidth="100" VerticalAlignment="Center" Foreground="#475569" FontSize="12" Margin="0,0,4,0" />
+                        <Button x:Name="BtnViewDoc" Content="👁" Width="26" Height="26" Padding="0" ToolTip="View Document" Visibility="Collapsed" Click="BtnViewDoc_Click" Background="#10B981" Margin="0,0,4,0" />
+                        <Button x:Name="BtnRemoveDoc" Content="✕" Width="24" Height="26" Padding="0" ToolTip="Remove Document" Visibility="Collapsed" Click="BtnRemoveDoc_Click" Background="#EF4444" />
+                    </StackPanel>
                 </Grid>
             </GroupBox>
 

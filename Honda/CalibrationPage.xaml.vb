@@ -27,16 +27,28 @@ Partial Class CalibrationPage
     Private _trendDates As New List(Of Date)()
     Private _combinedDtCache As DataTable
 
+    Private _isInitializing As Boolean = False
+    Private _isLoadedFirstTime As Boolean = False
+
     Public Sub New()
         ' This call is required by the designer.
         InitializeComponent()
 
         ' Bind Calibration Dashboard ViewModel
         CalibrationDashboardTabView.DataContext = _calibDashboardVm
+    End Sub
 
-        ' Add any initialization after the InitializeComponent() call.
+    Private Sub Page_Loaded(sender As Object, e As RoutedEventArgs) Handles MyBase.Loaded
+        If _isLoadedFirstTime Then Return
+        _isLoadedFirstTime = True
+
+        _isInitializing = True
         LoadCycleDropdown()
         LoadCalibrationMasterYears()
+        _isInitializing = False
+
+        ' Initial load for the default active tab (Regular Calibration)
+        LoadRegularCalibration()
     End Sub
 
     Private Function ParseCycleForSort(cycle As String) As Long
@@ -109,8 +121,6 @@ Partial Class CalibrationPage
                     cmb.SelectedIndex = 0
                 End If
             Next
-
-            RefreshAllGrids()
         Catch ex As Exception
             MessageBox.Show("Error loading cycles: " & ex.Message, "Error", MessageBoxButton.OK, MessageBoxImage.Error)
         End Try
@@ -123,11 +133,12 @@ Partial Class CalibrationPage
 
 
     Private Sub ComboCycle_SelectionChanged(sender As Object, e As SelectionChangedEventArgs)
+        If _isInitializing Then Return
         If ComboCycle IsNot Nothing AndAlso ComboCycle.Items.Count > 0 AndAlso ComboCycle.SelectedItem IsNot Nothing AndAlso BtnImportRegularCalib IsNot Nothing Then
             Dim latestCycle = ComboCycle.Items(0).ToString()
             BtnImportRegularCalib.IsEnabled = (ComboCycle.SelectedItem.ToString() = latestCycle)
         End If
-        RefreshAllGrids()
+        RefreshActiveTab()
     End Sub
 
     Private Sub LoadCalibrationData(tableName As String, comboCycle As ComboBox, dataGrid As DataGrid, instrumentControl As ItemsControl, gaugeControl As ItemsControl, Optional searchKeyword As String = "")
@@ -335,6 +346,36 @@ Partial Class CalibrationPage
         End If
     End Sub
 
+    Private Sub RefreshActiveTab()
+        If CardDetailTabView.Visibility = Visibility.Visible Then
+            LoadCardDetailData(_currentRegularCalibCardTable, ComboCycle, DetailCalibDataGrid, _currentInstrumentName)
+        ElseIf NewEditionCardDetailTabView.Visibility = Visibility.Visible Then
+            LoadCardDetailData("new_addition_calibration", ComboNewEditionCycle, NewEditionDetailCalibDataGrid, _currentInstrumentName)
+        ElseIf ReintroCardDetailTabView.Visibility = Visibility.Visible Then
+            LoadCardDetailData("reintroduction_calibration", ComboReintroCycle, ReintroDetailCalibDataGrid, _currentInstrumentName)
+        ElseIf TempIssuanceCardDetailTabView.Visibility = Visibility.Visible Then
+            LoadCardDetailData("temp_issuance_calibration", ComboTempIssuanceCycle, TempIssuanceDetailCalibDataGrid, _currentInstrumentName)
+        ElseIf RegularCalibTabView.Visibility = Visibility.Visible Then
+            LoadRegularCalibration()
+        ElseIf NewEditionCalibTabView.Visibility = Visibility.Visible Then
+            LoadNewEditionCalibration()
+        ElseIf ReintroTabView.Visibility = Visibility.Visible Then
+            LoadReintroductionCalibration()
+        ElseIf TempIssuanceTabView.Visibility = Visibility.Visible Then
+            LoadTempIssuanceCalibration()
+        ElseIf CalibrationMasterTabView.Visibility = Visibility.Visible Then
+            If MasterDetailsView.Visibility = Visibility.Visible Then
+                LoadCalibrationMasterDetails()
+            Else
+                LoadCalibrationMasterTypesCards()
+            End If
+        ElseIf NGListTabView.Visibility = Visibility.Visible Then
+            LoadNGList()
+        ElseIf CalibrationDashboardTabView.Visibility = Visibility.Visible Then
+            LoadCalibrationDashboardData()
+        End If
+    End Sub
+
     Private Sub RefreshAllGrids()
         LoadRegularCalibration()
         LoadNewEditionCalibration()
@@ -495,6 +536,18 @@ Partial Class CalibrationPage
         frm.Show()
     End Sub
 
+    Private Sub Button_Bevel_Click(sender As Object, e As RoutedEventArgs)
+        Dim frm As New BevelCalibration()
+        AddHandler frm.Closed, AddressOf OnCalibrationWindowClosed
+        frm.Show()
+    End Sub
+
+    Private Sub Button_VAnvil_Click(sender As Object, e As RoutedEventArgs)
+        Dim frm As New VAnvilCalibration()
+        AddHandler frm.Closed, AddressOf OnCalibrationWindowClosed
+        frm.Show()
+    End Sub
+
     Private Sub Button_Dialtestindicator100_Click(sender As Object, e As RoutedEventArgs)
         Dim frm As New Dialtestindicator100()
         AddHandler frm.Closed, AddressOf OnCalibrationWindowClosed
@@ -631,19 +684,19 @@ Partial Class CalibrationPage
         If clickedButton Is BtnRegularCalib Then
             RegularCalibTabView.Visibility = Visibility.Visible
             _mySql.CurrentTargetTrackingTable = "regular_calibration"
-            ' Default to Status Tab if in Regular Calibration
-            If BtnStatusTab.Tag.ToString() = "Selected" Then
-                RefreshAllGrids()
-            End If
+            LoadRegularCalibration()
         ElseIf clickedButton Is BtnNewEditionCalib Then
             NewEditionCalibTabView.Visibility = Visibility.Visible
             _mySql.CurrentTargetTrackingTable = "new_addition_calibration"
+            LoadNewEditionCalibration()
         ElseIf clickedButton Is BtnReintroduction Then
             ReintroTabView.Visibility = Visibility.Visible
             _mySql.CurrentTargetTrackingTable = "reintroduction_calibration"
+            LoadReintroductionCalibration()
         ElseIf clickedButton Is BtnTempIssuance Then
             TempIssuanceTabView.Visibility = Visibility.Visible
             _mySql.CurrentTargetTrackingTable = "temp_issuance_calibration"
+            LoadTempIssuanceCalibration()
         ElseIf clickedButton Is BtnCalibrationMaster Then
             CalibrationMasterTabView.Visibility = Visibility.Visible
             ' Default to Details sub-tab
@@ -690,6 +743,7 @@ Partial Class CalibrationPage
     End Sub
 
     Private Sub ComboDashboardCycle_SelectionChanged(sender As Object, e As SelectionChangedEventArgs)
+        If _isInitializing Then Return
         LoadCalibrationDashboardData()
     End Sub
 
@@ -975,6 +1029,7 @@ Partial Class CalibrationPage
     End Sub
 
     Private Sub ComboYear_SelectionChanged(sender As Object, e As SelectionChangedEventArgs)
+        If _isInitializing Then Return
         LoadCalibrationMasterDetails()
     End Sub
 
@@ -1056,7 +1111,7 @@ Partial Class CalibrationPage
             InstrumentTabView.Visibility = If(clickedButton Is BtnInstrumentTab, Visibility.Visible, Visibility.Collapsed)
             GaugeTabView.Visibility = If(clickedButton Is BtnGaugeTab, Visibility.Visible, Visibility.Collapsed)
             CardDetailTabView.Visibility = Visibility.Collapsed
-            If clickedButton Is BtnStatusTab Then RefreshAllGrids()
+            If clickedButton Is BtnStatusTab Then LoadRegularCalibration()
 
             ' Handle New Edition Sub-tabs
         ElseIf clickedButton Is BtnNewEditionStatusTab OrElse clickedButton Is BtnNewEditionInstrumentTab OrElse clickedButton Is BtnNewEditionGaugeTab Then
@@ -1064,7 +1119,7 @@ Partial Class CalibrationPage
             NewEditionInstrumentTabView.Visibility = If(clickedButton Is BtnNewEditionInstrumentTab, Visibility.Visible, Visibility.Collapsed)
             NewEditionGaugeTabView.Visibility = If(clickedButton Is BtnNewEditionGaugeTab, Visibility.Visible, Visibility.Collapsed)
             NewEditionCardDetailTabView.Visibility = Visibility.Collapsed
-            If clickedButton Is BtnNewEditionStatusTab Then RefreshAllGrids()
+            If clickedButton Is BtnNewEditionStatusTab Then LoadNewEditionCalibration()
 
             ' Handle Reintroduction Sub-tabs
         ElseIf clickedButton Is BtnReintroStatusTab OrElse clickedButton Is BtnReintroInstrumentTab OrElse clickedButton Is BtnReintroGaugeTab Then
@@ -1072,7 +1127,7 @@ Partial Class CalibrationPage
             ReintroInstrumentTabView.Visibility = If(clickedButton Is BtnReintroInstrumentTab, Visibility.Visible, Visibility.Collapsed)
             ReintroGaugeTabView.Visibility = If(clickedButton Is BtnReintroGaugeTab, Visibility.Visible, Visibility.Collapsed)
             ReintroCardDetailTabView.Visibility = Visibility.Collapsed
-            If clickedButton Is BtnReintroStatusTab Then RefreshAllGrids()
+            If clickedButton Is BtnReintroStatusTab Then LoadReintroductionCalibration()
 
             ' Handle Temp Issuance Sub-tabs
         ElseIf clickedButton Is BtnTempIssuanceStatusTab OrElse clickedButton Is BtnTempIssuanceInstrumentTab OrElse clickedButton Is BtnTempIssuanceGaugeTab Then
@@ -1080,7 +1135,7 @@ Partial Class CalibrationPage
             TempIssuanceInstrumentTabView.Visibility = If(clickedButton Is BtnTempIssuanceInstrumentTab, Visibility.Visible, Visibility.Collapsed)
             TempIssuanceGaugeTabView.Visibility = If(clickedButton Is BtnTempIssuanceGaugeTab, Visibility.Visible, Visibility.Collapsed)
             TempIssuanceCardDetailTabView.Visibility = Visibility.Collapsed
-            If clickedButton Is BtnTempIssuanceStatusTab Then RefreshAllGrids()
+            If clickedButton Is BtnTempIssuanceStatusTab Then LoadTempIssuanceCalibration()
         End If
     End Sub
 
@@ -1125,23 +1180,31 @@ Partial Class CalibrationPage
     End Sub
 
     Private Sub ShowCardDetails(instrumentName As String)
-        ' Store current tab to return to it later
-        If InstrumentTabView.Visibility = Visibility.Visible Then
-            _previousTab = InstrumentTabView
-        ElseIf GaugeTabView.Visibility = Visibility.Visible Then
-            _previousTab = GaugeTabView
-        ElseIf NewEditionInstrumentTabView.Visibility = Visibility.Visible Then
-            _previousTab = NewEditionInstrumentTabView
-        ElseIf NewEditionGaugeTabView.Visibility = Visibility.Visible Then
-            _previousTab = NewEditionGaugeTabView
-        ElseIf ReintroInstrumentTabView.Visibility = Visibility.Visible Then
-            _previousTab = ReintroInstrumentTabView
-        ElseIf ReintroGaugeTabView.Visibility = Visibility.Visible Then
-            _previousTab = ReintroGaugeTabView
-        ElseIf TempIssuanceInstrumentTabView.Visibility = Visibility.Visible Then
-            _previousTab = TempIssuanceInstrumentTabView
-        ElseIf TempIssuanceGaugeTabView.Visibility = Visibility.Visible Then
-            _previousTab = TempIssuanceGaugeTabView
+        ' Store current tab to return to it later based on active major tab
+        If RegularCalibTabView.Visibility = Visibility.Visible Then
+            If GaugeTabView.Visibility = Visibility.Visible OrElse (BtnGaugeTab IsNot Nothing AndAlso BtnGaugeTab.Tag IsNot Nothing AndAlso BtnGaugeTab.Tag.ToString() = "Selected") Then
+                _previousTab = GaugeTabView
+            Else
+                _previousTab = InstrumentTabView
+            End If
+        ElseIf NewEditionCalibTabView.Visibility = Visibility.Visible Then
+            If NewEditionGaugeTabView.Visibility = Visibility.Visible OrElse (BtnNewEditionGaugeTab IsNot Nothing AndAlso BtnNewEditionGaugeTab.Tag IsNot Nothing AndAlso BtnNewEditionGaugeTab.Tag.ToString() = "Selected") Then
+                _previousTab = NewEditionGaugeTabView
+            Else
+                _previousTab = NewEditionInstrumentTabView
+            End If
+        ElseIf ReintroTabView.Visibility = Visibility.Visible Then
+            If ReintroGaugeTabView.Visibility = Visibility.Visible OrElse (BtnReintroGaugeTab IsNot Nothing AndAlso BtnReintroGaugeTab.Tag IsNot Nothing AndAlso BtnReintroGaugeTab.Tag.ToString() = "Selected") Then
+                _previousTab = ReintroGaugeTabView
+            Else
+                _previousTab = ReintroInstrumentTabView
+            End If
+        ElseIf TempIssuanceTabView.Visibility = Visibility.Visible Then
+            If TempIssuanceGaugeTabView.Visibility = Visibility.Visible OrElse (BtnTempIssuanceGaugeTab IsNot Nothing AndAlso BtnTempIssuanceGaugeTab.Tag IsNot Nothing AndAlso BtnTempIssuanceGaugeTab.Tag.ToString() = "Selected") Then
+                _previousTab = TempIssuanceGaugeTabView
+            Else
+                _previousTab = TempIssuanceInstrumentTabView
+            End If
         End If
 
         ' Hide card views
@@ -1161,12 +1224,9 @@ Partial Class CalibrationPage
             CardDetailTabView.Visibility = Visibility.Visible
             TxtDetailTitle.Text = $"Calibration: {instrumentName}"
             ' Determine which split table to query based on which card tab was active
-            If InstrumentTabView.Visibility = Visibility.Visible OrElse _previousTab Is InstrumentTabView Then
-                _currentRegularCalibCardTable = "regular_calibration_instrument"
-            ElseIf GaugeTabView.Visibility = Visibility.Visible OrElse _previousTab Is GaugeTabView Then
+            If _previousTab Is GaugeTabView OrElse (BtnGaugeTab IsNot Nothing AndAlso BtnGaugeTab.Tag IsNot Nothing AndAlso BtnGaugeTab.Tag.ToString() = "Selected") Then
                 _currentRegularCalibCardTable = "regular_calibration_gauge"
             Else
-                ' Default: try instrument, fallback handled at DB level
                 _currentRegularCalibCardTable = "regular_calibration_instrument"
             End If
             LoadCardDetailData(_currentRegularCalibCardTable, ComboCycle, DetailCalibDataGrid, instrumentName)
@@ -1278,18 +1338,49 @@ Partial Class CalibrationPage
         ReintroCardDetailTabView.Visibility = Visibility.Collapsed
         TempIssuanceCardDetailTabView.Visibility = Visibility.Collapsed
 
-        If _previousTab IsNot Nothing Then
-            _previousTab.Visibility = Visibility.Visible
+        If RegularCalibTabView.Visibility = Visibility.Visible Then
+            If _previousTab Is GaugeTabView OrElse (BtnGaugeTab IsNot Nothing AndAlso BtnGaugeTab.Tag IsNot Nothing AndAlso BtnGaugeTab.Tag.ToString() = "Selected") Then
+                GaugeTabView.Visibility = Visibility.Visible
+                InstrumentTabView.Visibility = Visibility.Collapsed
+                StatusTabView.Visibility = Visibility.Collapsed
+            Else
+                InstrumentTabView.Visibility = Visibility.Visible
+                GaugeTabView.Visibility = Visibility.Collapsed
+                StatusTabView.Visibility = Visibility.Collapsed
+            End If
+        ElseIf NewEditionCalibTabView.Visibility = Visibility.Visible Then
+            If _previousTab Is NewEditionGaugeTabView OrElse (BtnNewEditionGaugeTab IsNot Nothing AndAlso BtnNewEditionGaugeTab.Tag IsNot Nothing AndAlso BtnNewEditionGaugeTab.Tag.ToString() = "Selected") Then
+                NewEditionGaugeTabView.Visibility = Visibility.Visible
+                NewEditionInstrumentTabView.Visibility = Visibility.Collapsed
+                NewEditionStatusTabView.Visibility = Visibility.Collapsed
+            Else
+                NewEditionInstrumentTabView.Visibility = Visibility.Visible
+                NewEditionGaugeTabView.Visibility = Visibility.Collapsed
+                NewEditionStatusTabView.Visibility = Visibility.Collapsed
+            End If
+        ElseIf ReintroTabView.Visibility = Visibility.Visible Then
+            If _previousTab Is ReintroGaugeTabView OrElse (BtnReintroGaugeTab IsNot Nothing AndAlso BtnReintroGaugeTab.Tag IsNot Nothing AndAlso BtnReintroGaugeTab.Tag.ToString() = "Selected") Then
+                ReintroGaugeTabView.Visibility = Visibility.Visible
+                ReintroInstrumentTabView.Visibility = Visibility.Collapsed
+                ReintroStatusTabView.Visibility = Visibility.Collapsed
+            Else
+                ReintroInstrumentTabView.Visibility = Visibility.Visible
+                ReintroGaugeTabView.Visibility = Visibility.Collapsed
+                ReintroStatusTabView.Visibility = Visibility.Collapsed
+            End If
+        ElseIf TempIssuanceTabView.Visibility = Visibility.Visible Then
+            If _previousTab Is TempIssuanceGaugeTabView OrElse (BtnTempIssuanceGaugeTab IsNot Nothing AndAlso BtnTempIssuanceGaugeTab.Tag IsNot Nothing AndAlso BtnTempIssuanceGaugeTab.Tag.ToString() = "Selected") Then
+                TempIssuanceGaugeTabView.Visibility = Visibility.Visible
+                TempIssuanceInstrumentTabView.Visibility = Visibility.Collapsed
+                TempIssuanceStatusTabView.Visibility = Visibility.Collapsed
+            Else
+                TempIssuanceInstrumentTabView.Visibility = Visibility.Visible
+                TempIssuanceGaugeTabView.Visibility = Visibility.Collapsed
+                TempIssuanceStatusTabView.Visibility = Visibility.Collapsed
+            End If
         Else
-            ' Fallback to status if no previous tab
-            If RegularCalibTabView.Visibility = Visibility.Visible Then
-                StatusTabView.Visibility = Visibility.Visible
-            ElseIf NewEditionCalibTabView.Visibility = Visibility.Visible Then
-                NewEditionStatusTabView.Visibility = Visibility.Visible
-            ElseIf ReintroTabView.Visibility = Visibility.Visible Then
-                ReintroStatusTabView.Visibility = Visibility.Visible
-            ElseIf TempIssuanceTabView.Visibility = Visibility.Visible Then
-                TempIssuanceStatusTabView.Visibility = Visibility.Visible
+            If _previousTab IsNot Nothing Then
+                _previousTab.Visibility = Visibility.Visible
             End If
         End If
     End Sub
@@ -1379,6 +1470,18 @@ Partial Class CalibrationPage
                     ' Always pass TargetCycle so the calibration form knows the active cycle
                     Dim propCycle = winType.GetProperty("TargetCycle")
                     If propCycle IsNot Nothing Then propCycle.SetValue(win, selectedCycle)
+
+                    ' Pass CalibrationType based on which tab is active
+                    Dim calType As String = "Regular"
+                    If NewEditionCalibTabView.Visibility = Visibility.Visible Then
+                        calType = "New Addition"
+                    ElseIf ReintroTabView.Visibility = Visibility.Visible Then
+                        calType = "Reintroduction"
+                    ElseIf TempIssuanceTabView.Visibility = Visibility.Visible Then
+                        calType = "Temp Issuance"
+                    End If
+                    Dim propCalType = winType.GetProperty("CalibrationType")
+                    If propCalType IsNot Nothing Then propCalType.SetValue(win, calType)
 
                     ' Set Edit mode if applicable
                     If isCalib.Equals("YES", StringComparison.OrdinalIgnoreCase) Then

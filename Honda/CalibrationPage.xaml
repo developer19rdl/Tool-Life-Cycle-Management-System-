@@ -1332,6 +1332,12 @@
                                                 <Button Click="Button_DialGuage100_Click" Style="{StaticResource ActionButtonStyle}" Margin="5" Height="42" Background="#FFFBEB" Foreground="#92400E" BorderBrush="#FEF3C7">
                                                     <TextBlock Text="DialGuage 100" TextWrapping="Wrap" TextAlignment="Center" FontSize="12" />
                                                 </Button>
+                                                <Button Click="Button_Bevel_Click" Style="{StaticResource ActionButtonStyle}" Margin="5" Height="42" Background="#F0FDF4" Foreground="#166534" BorderBrush="#BBF7D0">
+                                                    <TextBlock Text="Bevel" TextWrapping="Wrap" TextAlignment="Center" FontSize="12" />
+                                                </Button>
+                                                <Button Click="Button_VAnvil_Click" Style="{StaticResource ActionButtonStyle}" Margin="5" Height="42" Background="#FFF1F2" Foreground="#9F1239" BorderBrush="#FECDD3">
+                                                    <TextBlock Text="V anvil" TextWrapping="Wrap" TextAlignment="Center" FontSize="12" />
+                                                </Button>
                                             </UniformGrid>
                                         </StackPanel>
 

@@ -8,13 +8,15 @@ Imports System.Linq
 Public Class ThreadPitchMicrometer100
     Public Property IsEditMode As Boolean = False
     Public Property TargetCycle As String = ""
+    Public Property CalibrationType As String = "Regular"
     Private MySqlCls As New MySQLClass()
     Private _masterLimits As DataRow = Nothing
     Private _instrumentName As String = ""
     Private _category As String = "Instrument"
     Private _selectedMasters As New List(Of MasterSelectorItem)
-
-
+    Private _attachedDocPath As String = ""
+    Private _pendingDocSourcePath As String = ""
+    Private _docRemoved As Boolean = False
 
     Private _timerRealTime As System.Windows.Threading.DispatcherTimer
     Private _isTimeOutManual As Boolean = False
@@ -73,6 +75,52 @@ Public Class ThreadPitchMicrometer100
         AddHandler TextBox30.TextChanged, AddressOf EnvironmentTextChanged
         AddHandler TextBox28.TextChanged, AddressOf EnvironmentTextChanged
         AddHandler TextBox20.TextChanged, AddressOf EnvironmentTextChanged
+
+        ' Enter key navigation for environmental and tracking fields
+        AddHandler TextBox30.KeyDown, Sub(s, ke)
+                                          If ke.Key = Key.Enter Then
+                                              ke.Handled = True
+                                              TextBox28.Focus()
+                                          End If
+                                      End Sub
+        AddHandler TextBox28.KeyDown, Sub(s, ke)
+                                          If ke.Key = Key.Enter Then
+                                              ke.Handled = True
+                                              If TextBox20.IsEnabled AndAlso Not TextBox20.IsReadOnly Then
+                                                  TextBox20.Focus()
+                                              Else
+                                                  FocusFirstObservation()
+                                              End If
+                                          End If
+                                      End Sub
+        AddHandler TextBox20.KeyDown, Sub(s, ke)
+                                          If ke.Key = Key.Enter Then
+                                              ke.Handled = True
+                                              FocusFirstObservation()
+                                          End If
+                                      End Sub
+        AddHandler TextBox24.KeyDown, Sub(s, ke)
+                                          If ke.Key = Key.Enter Then
+                                              ke.Handled = True
+                                              TextBox26.Focus()
+                                          End If
+                                      End Sub
+        AddHandler TextBox26.KeyDown, Sub(s, ke)
+                                          If ke.Key = Key.Enter Then
+                                              ke.Handled = True
+                                              If ComboBox4.IsEnabled Then
+                                                  ComboBox4.Focus()
+                                              Else
+                                                  TextBox19.Focus()
+                                              End If
+                                          End If
+                                      End Sub
+        AddHandler TextBox19.KeyDown, Sub(s, ke)
+                                          If ke.Key = Key.Enter Then
+                                              ke.Handled = True
+                                              Button2.Focus()
+                                          End If
+                                      End Sub
     End Sub
 
     Private Sub PopulateCalibrationData()
@@ -80,7 +128,10 @@ Public Class ThreadPitchMicrometer100
             Dim dt = MySqlCls.GetThreadPitchMicrometer100Data(TextBox1.Text.Trim(), TargetCycle)
             If dt IsNot Nothing AndAlso dt.Rows.Count > 0 Then
                 Dim row = dt.Rows(0)
-                If dt.Columns.Contains("LC") Then ComboBox5.Text = row("LC").ToString()
+                If dt.Columns.Contains("LC") AndAlso Not IsDBNull(row("LC")) Then
+                    ComboBox5.Text = row("LC").ToString()
+                    _masterLimits = MySqlCls.GetThreadPitchMicrometer100MasterLimits(row("LC").ToString())
+                End If
                 If dt.Columns.Contains("Size") Then TextBox21.Text = row("Size").ToString()
 
                 Dim safeAssign = Sub(tb As TextBox, col As String)
@@ -113,15 +164,6 @@ Public Class ThreadPitchMicrometer100
                 safeAssign(TextBox25, "TotalTime")
                 safeAssign(TextBox19, "Remark")
 
-                If dt.Columns.Contains("Status") AndAlso Not IsDBNull(row("Status")) Then
-                    Dim stat = row("Status").ToString()
-                    If stat = "OK" Then
-                        ComboBox4.SelectedIndex = 0
-                    ElseIf stat = "NG" Then
-                        ComboBox4.SelectedIndex = 1
-                    End If
-                End If
-
                 TextBox1.IsReadOnly = True
                 ComboBox5.IsEnabled = False
 
@@ -129,11 +171,41 @@ Public Class ThreadPitchMicrometer100
                 TriggerAllValidations()
                 CalculateTMU()
 
+                ' Restore saved Status after initial validation pass (preserves manual NG)
+                If dt.Columns.Contains("Status") AndAlso Not IsDBNull(row("Status")) Then
+                    Dim stat = row("Status").ToString()
+                    For Each item As ComboBoxItem In ComboBox4.Items
+                        If item.Content.ToString().Equals(stat, StringComparison.OrdinalIgnoreCase) Then
+                            ComboBox4.SelectedItem = item
+                            Exit For
+                        End If
+                    Next
+                End If
+
                 ' Final TMU pre-fill (after CalculateTMU potentially cleared it)
                 If dt.Columns.Contains("TMU") AndAlso Not IsDBNull(row("TMU")) Then
                     TextBox29.Text = row("TMU").ToString()
                     TextBox29.Background = Brushes.White
                 End If
+
+                ' Restore cached calibration masters
+                Dim cachedMasters = CalibrationMasterCache.LoadMasters(TextBox1.Text.Trim(), TargetCycle)
+                If cachedMasters.Count > 0 Then
+                    _selectedMasters = MySqlCls.GetMastersByDescriptions(cachedMasters)
+                    UpdateMasterUI()
+                End If
+
+                ' Restore attached document
+                Try
+                    Dim dtDoc = MySqlCls.GetCalibrationDocument(TextBox1.Text.Trim(), TargetCycle, CalibrationType)
+                    If dtDoc.Rows.Count > 0 Then
+                        _attachedDocPath = dtDoc.Rows(0)("FilePath").ToString()
+                        TxtDocName.Text = dtDoc.Rows(0)("DocumentName").ToString()
+                        BtnViewDoc.Visibility = Visibility.Visible
+                        BtnRemoveDoc.Visibility = Visibility.Visible
+                    End If
+                Catch ex As Exception
+                End Try
             End If
         Catch ex As Exception
             MessageBox.Show("Error loading calibration data: " & ex.Message, "Error", MessageBoxButton.OK, MessageBoxImage.Error)
@@ -143,9 +215,9 @@ Public Class ThreadPitchMicrometer100
     Private Sub TriggerAllValidations()
         Try
             ' Environment
-            EnvTextChanged(TextBox30, Nothing)
-            EnvTextChanged(TextBox28, Nothing)
-            EnvTextChanged(TextBox20, Nothing) ' Depth Error
+            EnvironmentTextChanged(TextBox30, Nothing)
+            EnvironmentTextChanged(TextBox28, Nothing)
+            EnvironmentTextChanged(TextBox20, Nothing) ' Depth Error
             
             ' Observations
             For Each r In nominalRanges
@@ -166,14 +238,15 @@ Public Class ThreadPitchMicrometer100
     End Sub
 
     Private Function IsNominalInRange(nominal As Decimal) As Boolean
-        Return nominal > _activeMinRange AndAlso nominal <= _activeMaxRange
+        Return nominal >= _activeMinRange AndAlso nominal <= _activeMaxRange
     End Function
 
     Private Sub AdjustVisibilityBySize(sizeStr As String)
         Try
             _activeMinRange = 75 : _activeMaxRange = 100
-            If Not String.IsNullOrEmpty(sizeStr) AndAlso sizeStr.Contains("-") Then
-                Dim parts = sizeStr.Split("-"c)
+            If Not String.IsNullOrEmpty(sizeStr) Then
+                Dim sep = If(sizeStr.Contains("~"), "~"c, "-"c)
+                Dim parts = sizeStr.Split(sep)
                 If parts.Length > 1 Then
                     Decimal.TryParse(parts(0).Replace("mm", "").Trim(), _activeMinRange)
                     Decimal.TryParse(parts(1).Replace("mm", "").Trim(), _activeMaxRange)
@@ -184,7 +257,7 @@ Public Class ThreadPitchMicrometer100
                 Dim inRange = IsNominalInRange(r)
                 Dim tbs = GetTextBoxesForRange(r)
                 
-                Dim nomStr = r.ToString("0.0").Replace(".", "_")
+                Dim nomStr = r.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture).Replace(".", "_")
                 Dim lblName = $"Label{nomStr}"
                 Dim lbl = DirectCast(Me.FindName(lblName), TextBlock)
 
@@ -203,16 +276,74 @@ Public Class ThreadPitchMicrometer100
         End Try
     End Sub
 
+    Private Sub FocusFirstObservation()
+        For Each r In nominalRanges
+            If IsNominalInRange(r) Then
+                Dim tbs = GetTextBoxesForRange(r)
+                If tbs.Count > 0 AndAlso tbs(0).IsEnabled Then
+                    tbs(0).Focus()
+                    Exit Sub
+                End If
+            End If
+        Next
+    End Sub
+
     Private Sub ObservationKeyDown(sender As Object, e As KeyEventArgs)
         If e.Key = Key.Enter Then
+            e.Handled = True
             Dim tb = DirectCast(sender, TextBox)
-            Dim nameParts = tb.Name.Split("_"c) 
-            If nameParts.Length = 3 Then
-                Dim trialNum = Integer.Parse(nameParts(2))
-                If trialNum < 3 Then
-                    Dim nextTbName = nameParts(0) & "_" & nameParts(1) & "_" & (trialNum + 1)
-                    Dim nextTb = DirectCast(Me.FindName(nextTbName), TextBox)
-                    If nextTb IsNot Nothing Then nextTb.Focus()
+            Dim name = tb.Name
+            If name.StartsWith("txt", StringComparison.OrdinalIgnoreCase) Then
+                name = name.Substring(3)
+            End If
+            Dim lastIdx = name.LastIndexOf("_"c)
+            If lastIdx > 0 Then
+                Dim trialStr = name.Substring(lastIdx + 1)
+                Dim trialNum As Integer
+                If Integer.TryParse(trialStr, trialNum) Then
+                    If trialNum < 3 Then
+                        ' Move to next trial in same range
+                        Dim prefix = tb.Name.Substring(0, tb.Name.LastIndexOf("_"c))
+                        Dim nextTbName = $"{prefix}_{trialNum + 1}"
+                        Dim nextTb = DirectCast(Me.FindName(nextTbName), TextBox)
+                        If nextTb IsNot Nothing Then
+                            nextTb.Focus()
+                            Return
+                        End If
+                    Else
+                        ' Trial 3 completed: move to first trial of the next active range
+                        Dim currentNominal = GetNominalFromTextBox(tb)
+                        If currentNominal <> -1 Then
+                            Dim nominalIdx = Array.IndexOf(nominalRanges, currentNominal)
+                            Dim moved As Boolean = False
+                            If nominalIdx >= 0 Then
+                                For i = nominalIdx + 1 To nominalRanges.Length - 1
+                                    Dim nextNom = nominalRanges(i)
+                                    If IsNominalInRange(nextNom) Then
+                                        EnableRange(nextNom)
+                                        Dim nextTbs = GetTextBoxesForRange(nextNom)
+                                        If nextTbs.Count > 0 Then
+                                            nextTbs(0).Focus()
+                                            moved = True
+                                            Exit For
+                                        End If
+                                    End If
+                                Next
+                            End If
+                            If Not moved Then
+                                ' Finished all observation ranges
+                                If TextBox20.IsEnabled AndAlso Not TextBox20.IsReadOnly Then
+                                    TextBox20.Focus()
+                                ElseIf TextBox24.IsEnabled AndAlso Not TextBox24.IsReadOnly Then
+                                    TextBox24.Focus()
+                                ElseIf TextBox19.IsEnabled Then
+                                    TextBox19.Focus()
+                                Else
+                                    Button2.Focus()
+                                End If
+                            End If
+                        End If
+                    End If
                 End If
             End If
         End If
@@ -222,7 +353,7 @@ Public Class ThreadPitchMicrometer100
         Dim tb = DirectCast(sender, TextBox)
         If Not String.IsNullOrWhiteSpace(tb.Text) Then
             Dim val As Decimal
-            If Decimal.TryParse(tb.Text, val) Then
+            If Decimal.TryParse(tb.Text, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, val) Then
                 tb.Text = val.ToString("0.000")
             End If
         End If
@@ -239,10 +370,7 @@ Public Class ThreadPitchMicrometer100
         If nominal = -1 Then Return
 
         Dim prefix As String = "Obs"
-        Dim nomStr = nominal.ToString("0.0").Replace(".", "_")
-        ' Special case for 100.0 to match the database column naming
-        If nominal = 100D Then nomStr = "100_0"
-        
+        Dim nomStr = nominal.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture).Replace(".", "_")
         Dim ulCol As String = $"{prefix}{nomStr}_UL"
         Dim llCol As String = $"{prefix}{nomStr}_LL"
 
@@ -253,34 +381,46 @@ Public Class ThreadPitchMicrometer100
 
             If String.IsNullOrWhiteSpace(txtBox.Text) Then
                 txtBox.Background = Brushes.White
+                txtBox.Foreground = Brushes.Black
+                UpdateOverallStatus()
                 Return
             End If
 
             Dim val As Decimal
-            If Decimal.TryParse(txtBox.Text, val) Then
+            If Decimal.TryParse(txtBox.Text, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, val) Then
                 Dim error1 As Decimal = val
                 Dim error2 As Decimal = val - nominal
                 Dim errorVal As Decimal = If(Math.Abs(error1) < Math.Abs(error2), error1, error2)
 
                 If _masterLimits.Table.Columns.Contains(ulCol) AndAlso _masterLimits.Table.Columns.Contains(llCol) Then
-                    Dim ul As Decimal = Convert.ToDecimal(_masterLimits(ulCol))
-                    Dim ll As Decimal = Convert.ToDecimal(_masterLimits(llCol))
+                    If Not IsDBNull(_masterLimits(ulCol)) AndAlso Not IsDBNull(_masterLimits(llCol)) Then
+                        Dim ul As Decimal = Convert.ToDecimal(_masterLimits(ulCol))
+                        Dim ll As Decimal = Convert.ToDecimal(_masterLimits(llCol))
 
-                    If errorVal >= ll AndAlso errorVal <= ul Then
-                        txtBox.Background = New SolidColorBrush(Color.FromRgb(144, 238, 144))
+                        If errorVal >= ll AndAlso errorVal <= ul Then
+                            txtBox.Background = New SolidColorBrush(Color.FromRgb(144, 238, 144))
+                            txtBox.Foreground = Brushes.Black
+                        Else
+                            txtBox.Background = New SolidColorBrush(Color.FromRgb(255, 182, 193))
+                            txtBox.Foreground = Brushes.Red
+                        End If
                     Else
-                        txtBox.Background = New SolidColorBrush(Color.FromRgb(255, 182, 193))
+                        txtBox.Background = Brushes.White
+                        txtBox.Foreground = Brushes.Black
                     End If
                 Else
                     txtBox.Background = Brushes.White
+                    txtBox.Foreground = Brushes.Black
                 End If
                 UpdateOverallStatus()
             Else
                 txtBox.Background = Brushes.White
+                txtBox.Foreground = Brushes.Black
                 UpdateOverallStatus()
             End If
         Catch ex As Exception
             txtBox.Background = Brushes.White
+            txtBox.Foreground = Brushes.Black
             UpdateOverallStatus()
         End Try
     End Sub
@@ -296,7 +436,7 @@ Public Class ThreadPitchMicrometer100
     End Sub
 
     Private Sub EnableRange(nominal As Decimal)
-        If ComboBox5.SelectedItem Is Nothing Then Return
+        If String.IsNullOrWhiteSpace(ComboBox5.Text) AndAlso ComboBox5.SelectedItem Is Nothing Then Return
         If Not IsNominalInRange(nominal) Then Return
         Dim tbs = GetTextBoxesForRange(nominal)
         For Each tb In tbs
@@ -350,7 +490,7 @@ Public Class ThreadPitchMicrometer100
             Dim anyFilled As Boolean = False
             For Each r In nominalRanges
                 For Each tb In GetTextBoxesForRange(r)
-                    If Not String.IsNullOrEmpty(tb.Text) Then
+                    If Not String.IsNullOrWhiteSpace(tb.Text) Then
                         anyFilled = True
                         Exit For
                     End If
@@ -362,43 +502,43 @@ Public Class ThreadPitchMicrometer100
         End Try
     End Sub
 
+    Private Function GetNominalFromTextBox(tb As TextBox) As Decimal
+        If tb Is Nothing OrElse String.IsNullOrEmpty(tb.Name) Then Return -1
+        Dim name = tb.Name
+        If name.StartsWith("txt", StringComparison.OrdinalIgnoreCase) Then
+            name = name.Substring(3)
+        End If
+        Dim lastIdx = name.LastIndexOf("_"c)
+        If lastIdx > 0 Then
+            Dim nomStr = name.Substring(0, lastIdx).Replace("_"c, "."c)
+            Dim nominal As Decimal
+            If Decimal.TryParse(nomStr, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, nominal) Then
+                Return nominal
+            End If
+        End If
+        Return -1
+    End Function
+
     Private Function GetTextBoxesForRange(nominal As Decimal) As List(Of TextBox)
-        Dim list As New List(Of TextBox)
-        Dim nomStr = nominal.ToString("0.0").Replace(".", "_")
-        ' Special case for 100.0 to match the xaml naming
-        If nominal = 100D Then nomStr = "100_0"
-        
+        Dim list As New List(Of TextBox)()
+        Dim nomStr = nominal.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture).Replace(".", "_")
         For i = 1 To 3
-            Dim name = $"txt{nomStr}_{i}"
-            Dim tb = DirectCast(Me.FindName(name), TextBox)
+            Dim tbName = $"txt{nomStr}_{i}"
+            Dim tb = DirectCast(Me.FindName(tbName), TextBox)
             If tb IsNot Nothing Then list.Add(tb)
         Next
         Return list
     End Function
 
-    Private Function GetNominalFromTextBox(tb As TextBox) As Decimal
-        Dim name = tb.Name.Replace("txt", "")
-        Dim parts = name.Split("_"c)
-        If parts.Length >= 2 Then
-            Dim nominal As Decimal
-            If Decimal.TryParse(parts(0) & "." & parts(1), nominal) Then Return nominal
-        End If
-        Return -1
-    End Function
-
     Private Sub UpdateObservationLabel(nominal As Decimal)
-        Dim tbs = GetTextBoxesForRange(nominal)
-        Dim count = tbs.Where(Function(t) Not String.IsNullOrWhiteSpace(t.Text)).Count()
-        Dim nomStr = nominal.ToString("0.0").Replace(".", "_")
-        ' Special case for 100.0 to match the xaml naming
-        If nominal = 100D Then nomStr = "100_0"
-        
+        Dim nomStr = nominal.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture).Replace(".", "_")
         Dim lblName = $"Label{nomStr}"
         Dim lbl = DirectCast(Me.FindName(lblName), TextBlock)
-
         If lbl IsNot Nothing Then
-            lbl.Text = $"{nominal.ToString("0.000")} mm:"
-            If ComboBox5.SelectedItem Is Nothing Then
+            Dim tbs = GetTextBoxesForRange(nominal)
+            Dim count = tbs.Where(Function(t) Not String.IsNullOrWhiteSpace(t.Text)).Count()
+            Dim inRange = IsNominalInRange(nominal)
+            If inRange Then
                 lbl.Foreground = New SolidColorBrush(Color.FromRgb(51, 65, 85))
             Else
                 lbl.Foreground = If(count >= 3, Brushes.Gray, Brushes.DodgerBlue)
@@ -456,46 +596,45 @@ Public Class ThreadPitchMicrometer100
                         ComboBox2.Text = dtDept.Rows(0)("Department").ToString()
                         TextBoxColor.Text = dtDept.Rows(0)("Color").ToString()
                     Else
-                        ComboBox2.Text = row("Location").ToString()
-                        TextBoxColor.Text = row("Color").ToString()
+                        If row.Table.Columns.Contains("Location") AndAlso Not IsDBNull(row("Location")) Then ComboBox2.Text = row("Location").ToString()
+                        If row.Table.Columns.Contains("Color") AndAlso Not IsDBNull(row("Color")) Then TextBoxColor.Text = row("Color").ToString()
                     End If
-                    _instrumentName = If(_category.Equals("Instrument", StringComparison.OrdinalIgnoreCase), row("InstrumentName").ToString(), row("GaugeName").ToString())
-                    found = True : Exit For
+
+                    If row.Table.Columns.Contains("InstrumentName") AndAlso Not IsDBNull(row("InstrumentName")) Then
+                        _instrumentName = row("InstrumentName").ToString()
+                    ElseIf row.Table.Columns.Contains("GaugeName") AndAlso Not IsDBNull(row("GaugeName")) Then
+                        _instrumentName = row("GaugeName").ToString()
+                    End If
+
+                    found = True
+                    Exit For
                 End If
             Next
+
             If Not found Then
-                _instrumentName = "" : ComboBox2.Text = "" : TextBoxColor.Text = "" : TextBox21.Text = "75-100 mm" : TextBox21.SelectedIndex = -1
+                MessageBox.Show("Control No details not found.", "Information", MessageBoxButton.OK, MessageBoxImage.Information)
             End If
         Catch ex As Exception
+            MessageBox.Show("Error fetching instrument details: " & ex.Message, "Error", MessageBoxButton.OK, MessageBoxImage.Error)
         End Try
     End Sub
 
-    Private Function TryMatchSize(dbSize As String, comboItems As List(Of String)) As String
-        If String.IsNullOrWhiteSpace(dbSize) Then Return ""
-        
-        ' Normalize dbSize (e.g., "100" or "0-100 mm")
-        Dim normalizedDb = dbSize.Replace("mm", "").Replace("MM", "").Trim()
-        
-        ' Try exact match first
-        For Each item In comboItems
-            If item.Equals(dbSize, StringComparison.OrdinalIgnoreCase) Then Return item
+    Private Function TryMatchSize(dbSize As String, comboSizes As List(Of String)) As String
+        If String.IsNullOrWhiteSpace(dbSize) OrElse comboSizes Is Nothing OrElse comboSizes.Count = 0 Then
+            Return ""
+        End If
+
+        Dim cleanDbSize = dbSize.ToLower().Replace("mm", "").Replace(" ", "").Trim()
+        For Each item In comboSizes
+            Dim cleanItem = item.ToLower().Replace("mm", "").Replace(" ", "").Trim()
+            If cleanDbSize = cleanItem Then Return item
         Next
-        
-        ' Try range endpoint match (e.g., "100" matches "0-100 mm")
-        For Each item In comboItems
-            Dim itemNorm = item.Replace("mm", "").Replace("MM", "").Trim()
-            if itemNorm.Contains("-") Then
-                Dim parts = itemNorm.Split("-"c)
-                If parts.Length > 1 Then
-                    Dim endRange = parts(1).Trim()
-                    If endRange = normalizedDb Then Return item
-                End If
-            Else
-                If itemNorm = normalizedDb Then Return item
-            End If
+
+        For Each item In comboSizes
+            Dim cleanItem = item.ToLower().Replace("mm", "").Replace(" ", "").Trim()
+            If cleanItem.Contains(cleanDbSize) OrElse cleanDbSize.Contains(cleanItem) Then Return item
         Next
-        
-        ' Default to empty if no good match
+
         Return ""
     End Function
 
@@ -503,7 +642,7 @@ Public Class ThreadPitchMicrometer100
         _selectedMasters.Clear()
     End Sub
 
-    Private Sub BtnBrowseMaster_Click(sender As Object, e As RoutedEventArgs) Handles BtnBrowseMaster.Click
+    Private Sub BtnBrowseMaster_Click(sender As Object, e As RoutedEventArgs)
         Dim currentSelection = _selectedMasters.Select(Function(m) m.Description).ToList()
         Dim calibDate = If(TxtCalibrationDate.SelectedDate, DateTime.Today)
         Dim selector As New MasterSelector(currentSelection, calibDate)
@@ -518,6 +657,50 @@ Public Class ThreadPitchMicrometer100
         ItemsControlSelectedMasters.ItemsSource = Nothing
         ItemsControlSelectedMasters.ItemsSource = _selectedMasters
         MasterGroupBox.Visibility = If(_selectedMasters.Count > 0, Visibility.Visible, Visibility.Collapsed)
+    End Sub
+
+    Private Sub BtnBrowseDoc_Click(sender As Object, e As RoutedEventArgs)
+        Try
+            Dim ofd As New Microsoft.Win32.OpenFileDialog()
+            ofd.Filter = "Document Files (*.pdf;*.jpg;*.png;*.xlsx)|*.pdf;*.jpg;*.png;*.xlsx|All Files (*.*)|*.*"
+            If ofd.ShowDialog() = True Then
+                _pendingDocSourcePath = ofd.FileName
+                _docRemoved = False
+                TxtDocName.Text = System.IO.Path.GetFileName(ofd.FileName)
+                BtnViewDoc.Visibility = Visibility.Visible
+                BtnRemoveDoc.Visibility = Visibility.Visible
+            End If
+        Catch ex As Exception
+            MessageBox.Show("Error selecting document: " & ex.Message, "Error", MessageBoxButton.OK, MessageBoxImage.Error)
+        End Try
+    End Sub
+
+    Private Sub BtnViewDoc_Click(sender As Object, e As RoutedEventArgs)
+        Try
+            Dim targetPath As String = ""
+            If Not String.IsNullOrEmpty(_pendingDocSourcePath) AndAlso System.IO.File.Exists(_pendingDocSourcePath) Then
+                targetPath = _pendingDocSourcePath
+            ElseIf Not String.IsNullOrEmpty(_attachedDocPath) Then
+                targetPath = MySQLClass.GetFullFilePath(_attachedDocPath)
+            End If
+
+            If Not String.IsNullOrEmpty(targetPath) AndAlso System.IO.File.Exists(targetPath) Then
+                Process.Start(New ProcessStartInfo(targetPath) With {.UseShellExecute = True})
+            Else
+                MessageBox.Show("Document file not found.", "Notice", MessageBoxButton.OK, MessageBoxImage.Information)
+            End If
+        Catch ex As Exception
+            MessageBox.Show("Error opening document: " & ex.Message, "Error", MessageBoxButton.OK, MessageBoxImage.Error)
+        End Try
+    End Sub
+
+    Private Sub BtnRemoveDoc_Click(sender As Object, e As RoutedEventArgs)
+        _pendingDocSourcePath = ""
+        _attachedDocPath = ""
+        _docRemoved = True
+        TxtDocName.Text = ""
+        BtnViewDoc.Visibility = Visibility.Collapsed
+        BtnRemoveDoc.Visibility = Visibility.Collapsed
     End Sub
 
     Private Sub TimerRealTime_Tick(sender As Object, e As EventArgs)
@@ -548,41 +731,16 @@ Public Class ThreadPitchMicrometer100
         End If
     End Sub
 
-    Private Sub EnvTextChanged(sender As Object, e As TextChangedEventArgs) Handles TextBox30.TextChanged, TextBox28.TextChanged, TextBox20.TextChanged
-        Dim txtBox As TextBox = DirectCast(sender, TextBox)
-        If _masterLimits Is Nothing Then Return
-        Try
-            If String.IsNullOrWhiteSpace(txtBox.Text) Then txtBox.Background = Brushes.White : Return
-            Dim val As Decimal
-            If Decimal.TryParse(txtBox.Text, val) Then
-                If txtBox.Name = "TextBox20" Then
-                    txtBox.Background = New SolidColorBrush(Color.FromRgb(144, 238, 144))
-                Else
-                    Dim llCol = "", ulCol = ""
-                    If txtBox.Name = "TextBox30" Then : llCol = "Env_Temp_LL" : ulCol = "Env_Temp_UL"
-                    ElseIf txtBox.Name = "TextBox28" Then : llCol = "Env_Hum_LL" : ulCol = "Env_Hum_UL"
-                    End If
-                    If _masterLimits.Table.Columns.Contains(llCol) AndAlso _masterLimits.Table.Columns.Contains(ulCol) Then
-                        Dim ll = Convert.ToDecimal(_masterLimits(llCol)), ul = Convert.ToDecimal(_masterLimits(ulCol))
-                        txtBox.Background = If(val >= ll AndAlso val <= ul, New SolidColorBrush(Color.FromRgb(144, 238, 144)), New SolidColorBrush(Color.FromRgb(255, 182, 193)))
-                    End If
-                End If
-                UpdateOverallStatus()
-            Else
-                txtBox.Background = Brushes.White : UpdateOverallStatus()
-            End If
-        Catch ex As Exception
-            txtBox.Background = Brushes.White : UpdateOverallStatus()
-        End Try
-    End Sub
-
     Private Sub UpdateOverallStatus()
-        Dim isNG = False
+        Dim isNG As Boolean = False
         For Each r In nominalRanges
-            For Each tb In GetTextBoxesForRange(r)
+            Dim tbs = GetTextBoxesForRange(r)
+            For Each tb In tbs
                 If tb.Background IsNot Nothing AndAlso TypeOf tb.Background Is SolidColorBrush Then
-                    If DirectCast(tb.Background, SolidColorBrush).Color = Color.FromRgb(255, 182, 193) Then
-                        isNG = True : Exit For
+                    Dim col = DirectCast(tb.Background, SolidColorBrush).Color
+                    If col = Color.FromRgb(255, 182, 193) OrElse col = Color.FromRgb(254, 226, 226) Then
+                        isNG = True
+                        Exit For
                     End If
                 End If
             Next
@@ -591,7 +749,8 @@ Public Class ThreadPitchMicrometer100
         If Not isNG Then
             For Each tb In {TextBox30, TextBox28, TextBox20}
                 If tb.Background IsNot Nothing AndAlso TypeOf tb.Background Is SolidColorBrush Then
-                    If DirectCast(tb.Background, SolidColorBrush).Color = Color.FromRgb(255, 182, 193) Then isNG = True
+                    Dim col = DirectCast(tb.Background, SolidColorBrush).Color
+                    If col = Color.FromRgb(255, 182, 193) OrElse col = Color.FromRgb(254, 226, 226) Then isNG = True
                 End If
             Next
         End If
@@ -653,29 +812,28 @@ Public Class ThreadPitchMicrometer100
             MySqlCls.UpdateRegularCalibrationStatus(TextBox1.Text.Trim(), calibDateToSave, statusVal, cycleName)
             If Not String.IsNullOrEmpty(cycleName) Then MySqlCls.InsertResultRecord(TextBox1.Text.Trim(), _category, _instrumentName, cycleName)
 
+            ' Save masters to cache
+            CalibrationMasterCache.SaveMasters(TextBox1.Text.Trim(), cycleName, _selectedMasters)
+
+            Dim ctrlNo = TextBox1.Text.Trim()
+            Dim activeCycle = If(IsEditMode AndAlso Not String.IsNullOrEmpty(TargetCycle), TargetCycle, cycleName)
+            Dim dtDept = MySqlCls.ReadDatatable($"SELECT * FROM department_list WHERE `Control No` = '{ctrlNo.Replace("'", "''")}' AND CycleName = '{activeCycle.Replace("'", "''")}' LIMIT 1")
+            Dim dept = If(dtDept.Rows.Count > 0, dtDept.Rows(0)("Department").ToString(), ComboBox2.Text)
+            Dim instName = If(dtDept.Rows.Count > 0, dtDept.Rows(0)("InstrumentName").ToString(), _instrumentName)
+            Dim color = If(dtDept.Rows.Count > 0, dtDept.Rows(0)("Color").ToString(), TextBoxColor.Text)
+            Dim size = If(dtDept.Rows.Count > 0, dtDept.Rows(0)("SizeandRange").ToString(), TextBox21.Text)
+
             If statusVal = "NG" Then
-                Dim ctrlNo = TextBox1.Text.Trim()
-                Dim dtDept = MySqlCls.ReadDatatable($"SELECT * FROM department_list WHERE `Control No` = '{ctrlNo.Replace("'", "''")}' AND CycleName = '{cycleName.Replace("'", "''")}' LIMIT 1")
-                If dtDept.Rows.Count > 0 Then
-                    Dim row = dtDept.Rows(0)
-                    Dim dept = row("Department").ToString()
-                    Dim instName = row("InstrumentName").ToString()
-                    Dim color = row("Color").ToString()
-                    Dim size = row("SizeandRange").ToString()
+                MySqlCls.HandleCalibrationNG(ctrlNo, activeCycle, dept, instName, color, size, calibDateToSave, TextBox19.Text, statusVal)
+            ElseIf statusVal = "OK" Then
+                MySqlCls.HandleCalibrationReverseNGToOK(ctrlNo, activeCycle, dept, instName, color, size, calibDateToSave)
+            End If
 
-                    Dim ngReason = If(Not String.IsNullOrWhiteSpace(TextBox19.Text), TextBox19.Text.Trim(), "Calibration NG")
-                    Dim wopReason = "Calibration NG"
-                    If Not String.IsNullOrWhiteSpace(TextBox19.Text) Then
-                        wopReason &= ": " & TextBox19.Text.Trim()
-                    End If
-
-                    Dim dueDate = calibDateToSave.AddYears(1).AddDays(-1)
-                    MySqlCls.InsertNGRecord(ctrlNo, instName, dept, cycleName, ngReason, calibDateToSave, dueDate, statusVal)
-
-                    MySqlCls.InsertWOPRecord(ctrlNo, cycleName, dept, instName, color, wopReason)
-                    MySqlCls.InsertInterchangeRecord(cycleName, ctrlNo, dept, instName, size, color, "WOP", wopReason)
-                    MySqlCls.ClearRFIDTag(ctrlNo)
-                End If
+            ' Save or Delete attached document
+            If Not String.IsNullOrEmpty(_pendingDocSourcePath) Then
+                MySqlCls.SaveCalibrationDocument(ctrlNo, activeCycle, CalibrationType, "ThreadPitchMicrometer100", _pendingDocSourcePath)
+            ElseIf _docRemoved Then
+                MySqlCls.DeleteCalibrationDocument(ctrlNo, activeCycle, CalibrationType)
             End If
 
             MessageBox.Show("Record Saved Successfully!") : Me.Close()
@@ -702,6 +860,16 @@ Public Class ThreadPitchMicrometer100
         Return trials
     End Function
 
+    Private Function calcSigmaB1(arr() As Decimal) As Decimal
+        Dim n = arr.Length
+        If n <= 1 Then Return 0
+        Dim mean = arr.Average()
+        Dim sumSqDiff = arr.Sum(Function(v) (v - mean) ^ 2)
+        Dim divisor = CDec(n) * CDec(n - 1)
+        If divisor = 0 Then Return 0
+        Return CDec(Math.Sqrt(sumSqDiff / divisor))
+    End Function
+
     Private Sub CalculateTMU()
         Try
             If _selectedMasters Is Nothing OrElse _selectedMasters.Count = 0 Then
@@ -710,23 +878,45 @@ Public Class ThreadPitchMicrometer100
                 Return
             End If
             TextBox29.Background = Brushes.White
-            Dim sumSqMaster = _selectedMasters.Sum(Function(m) m.MasterUncertainty ^ 2)
-            Dim masterU = Math.Sqrt(sumSqMaster), sumSqMU = 0D
-            For Each r In nominalRanges
-                Dim vals = GetTextBoxesForRange(r).Select(Function(t) If(Decimal.TryParse(t.Text, Nothing), Decimal.Parse(t.Text), 0D)).ToArray()
-                sumSqMU += (calcStdev(vals) / Math.Sqrt(3)) ^ 2 + (masterU ^ 2)
+
+            ' 1. Combined Master Uncertainty
+            Dim sumSqMaster As Decimal = 0
+            For Each m In _selectedMasters
+                sumSqMaster += (m.MasterUncertainty ^ 2)
             Next
-            TextBox29.Text = (Math.Sqrt(sumSqMU) * 2).ToString("F9")
+            Dim masterU As Decimal = CDec(Math.Sqrt(sumSqMaster))
+
+            ' 2. Thread Pitch Micrometer has 10 nominal series
+            Dim sumSqMU As Decimal = 0
+            For Each r In nominalRanges
+                Dim valsList As New List(Of Decimal)
+                For Each t In GetTextBoxesForRange(r)
+                    Dim val As Decimal
+                    If Decimal.TryParse(t.Text, val) Then
+                        Dim err1 = val : Dim err2 = val - r
+                        valsList.Add(If(Math.Abs(err1) < Math.Abs(err2), err1, err2))
+                    End If
+                Next
+                If valsList.Count > 0 Then
+                    Dim sigmaR1_r As Decimal = 0
+                    If valsList.Count > 1 Then
+                        Dim mean = valsList.Average()
+                        Dim sumSq = valsList.Sum(Function(x) (x - mean) ^ 2)
+                        sigmaR1_r = CDec(Math.Sqrt(sumSq / (valsList.Count - 1)))
+                    End If
+                    Dim sigmaB1_r = sigmaR1_r / CDec(Math.Sqrt(valsList.Count))
+                    Dim mu_r = CDec(Math.Sqrt((sigmaB1_r ^ 2) + (masterU ^ 2)))
+                    sumSqMU += (mu_r ^ 2)
+                End If
+            Next
+
+            Dim preTMU = CDec(Math.Sqrt(sumSqMU))
+            Dim tmu = preTMU * 2
+            TextBox29.Text = tmu.ToString("0.00000")
         Catch ex As Exception
+            TextBox29.Text = "Error"
         End Try
     End Sub
-
-    Private Function calcStdev(arr() As Decimal) As Decimal
-        Dim n = arr.Length
-        If n <= 1 Then Return 0
-        Dim mean = arr.Average(), sumSqDiff = arr.Sum(Function(v) (v - mean) ^ 2)
-        Return Math.Sqrt(sumSqDiff / (n - 1))
-    End Function
 
     Private Sub UpdateDuration(sender As Object, e As TextChangedEventArgs)
         Dim timeInStr = TextBox24.Text.Trim(), timeOutStr = TextBox26.Text.Trim()
@@ -782,10 +972,10 @@ Public Class ThreadPitchMicrometer100
             End If
 
             If Not isOK Then
-                tb.Background = New SolidColorBrush(Color.FromRgb(254, 226, 226)) ' Light Pink
+                tb.Background = New SolidColorBrush(Color.FromRgb(254, 226, 226))
                 tb.Foreground = Brushes.Red
             Else
-                tb.Background = New SolidColorBrush(Color.FromRgb(220, 252, 231)) ' Light Green
+                tb.Background = New SolidColorBrush(Color.FromRgb(220, 252, 231))
                 tb.Foreground = Brushes.Black
             End If
         Else
@@ -794,4 +984,3 @@ Public Class ThreadPitchMicrometer100
         UpdateOverallStatus()
     End Sub
 End Class
-

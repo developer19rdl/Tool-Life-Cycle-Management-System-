@@ -51,6 +51,62 @@ Public Class MySQLClass
             End Try
 
             Try
+                Dim addIndexRCCycle = "ALTER TABLE regular_calibration ADD INDEX idx_perf_cycle (CycleName)"
+                Using cmdAddIdx As New MySqlCommand(addIndexRCCycle, _con)
+                    cmdAddIdx.ExecuteNonQuery()
+                End Using
+            Catch ex As Exception
+            End Try
+
+            Try
+                Dim addIndexRCI = "ALTER TABLE regular_calibration_instrument ADD INDEX idx_perf_cycle (CycleName)"
+                Using cmdAddIdx As New MySqlCommand(addIndexRCI, _con)
+                    cmdAddIdx.ExecuteNonQuery()
+                End Using
+            Catch ex As Exception
+            End Try
+
+            Try
+                Dim addIndexRCG = "ALTER TABLE regular_calibration_gauge ADD INDEX idx_perf_cycle (CycleName)"
+                Using cmdAddIdx As New MySqlCommand(addIndexRCG, _con)
+                    cmdAddIdx.ExecuteNonQuery()
+                End Using
+            Catch ex As Exception
+            End Try
+
+            Try
+                Dim addIndexNAC = "ALTER TABLE new_addition_calibration ADD INDEX idx_perf_cycle (CycleName)"
+                Using cmdAddIdx As New MySqlCommand(addIndexNAC, _con)
+                    cmdAddIdx.ExecuteNonQuery()
+                End Using
+            Catch ex As Exception
+            End Try
+
+            Try
+                Dim addIndexRIC = "ALTER TABLE reintroduction_calibration ADD INDEX idx_perf_cycle (CycleName)"
+                Using cmdAddIdx As New MySqlCommand(addIndexRIC, _con)
+                    cmdAddIdx.ExecuteNonQuery()
+                End Using
+            Catch ex As Exception
+            End Try
+
+            Try
+                Dim addIndexTIC = "ALTER TABLE temp_issuance_calibration ADD INDEX idx_perf_cycle (CycleName)"
+                Using cmdAddIdx As New MySqlCommand(addIndexTIC, _con)
+                    cmdAddIdx.ExecuteNonQuery()
+                End Using
+            Catch ex As Exception
+            End Try
+
+            Try
+                Dim addIndexNG = "ALTER TABLE ng_list ADD INDEX idx_perf_cycle (CycleName)"
+                Using cmdAddIdx As New MySqlCommand(addIndexNG, _con)
+                    cmdAddIdx.ExecuteNonQuery()
+                End Using
+            Catch ex As Exception
+            End Try
+
+            Try
                 Dim addIndexI = "ALTER TABLE interchangeability ADD INDEX idx_perf_ctrl_cycle (ControlNo, CycleName)"
                 Using cmdAddIdx As New MySqlCommand(addIndexI, _con)
                     cmdAddIdx.ExecuteNonQuery()
@@ -374,6 +430,21 @@ Public Class MySQLClass
                typeName.Equals("Special Depth Gauge", StringComparison.OrdinalIgnoreCase) OrElse
                typeName.Equals("Special Depth", StringComparison.OrdinalIgnoreCase) Then
                 Return "special_depth_gauge_calibration"
+            End If
+
+            If typeName.Equals("BevelCalibration", StringComparison.OrdinalIgnoreCase) OrElse
+               typeName.Equals("Bevel", StringComparison.OrdinalIgnoreCase) OrElse
+               typeName.Equals("Bevel Protractor", StringComparison.OrdinalIgnoreCase) OrElse
+               typeName.Equals("Bevel_cal", StringComparison.OrdinalIgnoreCase) Then
+                Return "bevel_calibration"
+            End If
+
+            If typeName.Equals("VAnvilCalibration", StringComparison.OrdinalIgnoreCase) OrElse
+               typeName.Equals("V Anvil", StringComparison.OrdinalIgnoreCase) OrElse
+               typeName.Equals("V Anvil Micrometer", StringComparison.OrdinalIgnoreCase) OrElse
+               typeName.Equals("V_Anvil", StringComparison.OrdinalIgnoreCase) OrElse
+               typeName.Equals("VAnvil", StringComparison.OrdinalIgnoreCase) Then
+                Return "v_anvil_calibration"
             End If
         End If
         ' --- End calibration hardcodes ---
@@ -4328,6 +4399,80 @@ Public Class MySQLClass
                     Console.WriteLine("Error seeding Taper Ring MASTER row: " & ex.Message)
                 End Try
 
+                ' Create bevel_calibration table
+                Try
+                    Dim createBevelSql As String = "CREATE TABLE IF NOT EXISTS bevel_calibration (" &
+                        "id INT AUTO_INCREMENT PRIMARY KEY, " &
+                        "RowType VARCHAR(50) DEFAULT 'RECORD', " &
+                        "ControlNo VARCHAR(100) NOT NULL, " &
+                        "CycleName VARCHAR(255) DEFAULT NULL, " &
+                        "CalDate DATE DEFAULT NULL, " &
+                        "DueDate DATE DEFAULT NULL, " &
+                        "Time TIME DEFAULT NULL, " &
+                        "Status VARCHAR(50) DEFAULT 'OK', " &
+                        "Remarks TEXT DEFAULT NULL, " &
+                        "created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, " &
+                        "INDEX idx_bevel_control_no (ControlNo), " &
+                        "INDEX idx_bevel_cycle (CycleName)" &
+                        ")"
+                    Using cmd As New MySqlCommand(createBevelSql, _con)
+                        cmd.ExecuteNonQuery()
+                    End Using
+
+                    ' Ensure template and mapping
+                    Dim checkTpl = ReadDatatable("SELECT 1 FROM calibration_template WHERE form_name = 'BevelCalibration' LIMIT 1")
+                    If checkTpl.Rows.Count = 0 Then
+                        Using cmd As New MySqlCommand("INSERT INTO calibration_template (type_name, calibration_category, form_name, created_at) VALUES ('Bevel', 'All Ranges', 'BevelCalibration', NOW())", _con)
+                            cmd.ExecuteNonQuery()
+                        End Using
+                    End If
+                    Dim checkMap = ReadDatatable("SELECT 1 FROM calibrationmapping WHERE form_name = 'BevelCalibration' LIMIT 1")
+                    If checkMap.Rows.Count = 0 Then
+                        Using cmd As New MySqlCommand("INSERT INTO calibrationmapping (type_name, category, form_name) VALUES ('Bevel', 'Instrument', 'BevelCalibration')", _con)
+                            cmd.ExecuteNonQuery()
+                        End Using
+                    End If
+                Catch ex As Exception
+                    Console.WriteLine("Error initializing bevel_calibration: " & ex.Message)
+                End Try
+
+                ' Create v_anvil_calibration table
+                Try
+                    Dim createVAnvilSql As String = "CREATE TABLE IF NOT EXISTS v_anvil_calibration (" &
+                        "id INT AUTO_INCREMENT PRIMARY KEY, " &
+                        "RowType VARCHAR(50) DEFAULT 'RECORD', " &
+                        "ControlNo VARCHAR(100) NOT NULL, " &
+                        "CycleName VARCHAR(255) DEFAULT NULL, " &
+                        "CalDate DATE DEFAULT NULL, " &
+                        "DueDate DATE DEFAULT NULL, " &
+                        "Time TIME DEFAULT NULL, " &
+                        "Status VARCHAR(50) DEFAULT 'OK', " &
+                        "Remarks TEXT DEFAULT NULL, " &
+                        "created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, " &
+                        "INDEX idx_vanvil_control_no (ControlNo), " &
+                        "INDEX idx_vanvil_cycle (CycleName)" &
+                        ")"
+                    Using cmd As New MySqlCommand(createVAnvilSql, _con)
+                        cmd.ExecuteNonQuery()
+                    End Using
+
+                    ' Ensure template and mapping
+                    Dim checkTpl = ReadDatatable("SELECT 1 FROM calibration_template WHERE form_name = 'VAnvilCalibration' LIMIT 1")
+                    If checkTpl.Rows.Count = 0 Then
+                        Using cmd As New MySqlCommand("INSERT INTO calibration_template (type_name, calibration_category, form_name, created_at) VALUES ('V Anvil', 'All Ranges', 'VAnvilCalibration', NOW())", _con)
+                            cmd.ExecuteNonQuery()
+                        End Using
+                    End If
+                    Dim checkMap = ReadDatatable("SELECT 1 FROM calibrationmapping WHERE form_name = 'VAnvilCalibration' LIMIT 1")
+                    If checkMap.Rows.Count = 0 Then
+                        Using cmd As New MySqlCommand("INSERT INTO calibrationmapping (type_name, category, form_name) VALUES ('V Anvil', 'Instrument', 'VAnvilCalibration')", _con)
+                            cmd.ExecuteNonQuery()
+                        End Using
+                    End If
+                Catch ex As Exception
+                    Console.WriteLine("Error initializing v_anvil_calibration: " & ex.Message)
+                End Try
+
                 InitializeNGListTable()
             End If
         Catch ex As Exception
@@ -4770,6 +4915,17 @@ Public Class MySQLClass
         Dim currentUser = Application.Current.Properties("Username")?.ToString()
         Try
             If MySQLDBConnect() = 1 Then
+                ' Deduplicate: remove previous WOP record for this control number and cycle first
+                Try
+                    Dim delSql = "DELETE FROM wop WHERE ControlNo = @ctrl AND (CycleName = @cycle OR @cycle = '' OR CycleName IS NULL)"
+                    Using cmdDel As New MySqlCommand(delSql, _con)
+                        cmdDel.Parameters.AddWithValue("@ctrl", controlNo)
+                        cmdDel.Parameters.AddWithValue("@cycle", If(String.IsNullOrEmpty(cycleName), "", cycleName))
+                        cmdDel.ExecuteNonQuery()
+                    End Using
+                Catch
+                End Try
+
                 Dim query As String = "INSERT INTO wop (ControlNo, WOPDate, Time, CycleName, Department, InstrumentName, Color, ReportedReason, ReportedBy, uploaded_doc) " &
                                     "VALUES (@ctrl, @date, @time, @cycle, @dept, @name, @color, @rem, @user, @doc)"
                 Using cmd As New MySqlCommand(query, _con)
@@ -5488,6 +5644,162 @@ Public Class MySQLClass
             Return ""
         End Try
     End Function
+
+    Public Sub EnsureCalibrationDocumentsTableExists()
+        Try
+            If MySQLDBConnect() = 1 Then
+                Dim createSql As String = "CREATE TABLE IF NOT EXISTS calibration_documents (" &
+                    "id INT AUTO_INCREMENT PRIMARY KEY, " &
+                    "ControlNo VARCHAR(255) NOT NULL, " &
+                    "CycleName VARCHAR(255) NOT NULL, " &
+                    "CalibrationType VARCHAR(50) DEFAULT 'Regular', " &
+                    "FormName VARCHAR(100), " &
+                    "DocumentName VARCHAR(255), " &
+                    "FilePath TEXT NOT NULL, " &
+                    "UploadedBy VARCHAR(100), " &
+                    "UploadedDate DATETIME, " &
+                    "UNIQUE KEY uk_ctrl_cycle_type (ControlNo, CycleName, CalibrationType)" &
+                    ")"
+                Using cmd As New MySqlCommand(createSql, _con)
+                    cmd.ExecuteNonQuery()
+                End Using
+            End If
+        Catch ex As Exception
+            Console.WriteLine("EnsureCalibrationDocumentsTableExists Error: " & ex.Message)
+        End Try
+    End Sub
+
+    Public Function GetControlCalibrationType(controlNo As String, cycleName As String) As String
+        Try
+            If String.IsNullOrWhiteSpace(controlNo) Then Return "Regular"
+            
+            ' 1. Check Reintroduction
+            Dim dtReintro = ReadDatatable($"SELECT id FROM reintroduction_calibration WHERE control_no = '{controlNo.Replace("'", "''")}' AND (CycleName = '{cycleName.Replace("'", "''")}' OR '{cycleName.Replace("'", "''")}' = '') LIMIT 1")
+            If dtReintro.Rows.Count > 0 Then Return "Reintroduction"
+            
+            ' 2. Check New Addition
+            Dim dtNewAdd = ReadDatatable($"SELECT id FROM new_addition_calibration WHERE control_no = '{controlNo.Replace("'", "''")}' AND (CycleName = '{cycleName.Replace("'", "''")}' OR '{cycleName.Replace("'", "''")}' = '') LIMIT 1")
+            If dtNewAdd.Rows.Count > 0 Then Return "New Addition"
+            
+            ' 3. Check Temp Issuance
+            Dim dtTemp = ReadDatatable($"SELECT id FROM temp_issuance_calibration WHERE control_no = '{controlNo.Replace("'", "''")}' AND (CycleName = '{cycleName.Replace("'", "''")}' OR '{cycleName.Replace("'", "''")}' = '') LIMIT 1")
+            If dtTemp.Rows.Count > 0 Then Return "Temp Issuance"
+        Catch ex As Exception
+            Console.WriteLine("GetControlCalibrationType Error: " & ex.Message)
+        End Try
+        Return "Regular"
+    End Function
+
+    Public Function SaveCalibrationDocument(controlNo As String, cycleName As String, calType As String, formName As String, sourceFilePath As String) As String
+        If String.IsNullOrWhiteSpace(controlNo) OrElse String.IsNullOrWhiteSpace(sourceFilePath) Then Return ""
+        Try
+            EnsureCalibrationDocumentsTableExists()
+            
+            If String.IsNullOrWhiteSpace(calType) Then
+                calType = GetControlCalibrationType(controlNo, cycleName)
+            End If
+
+            Dim relativePath = ""
+            Dim originalName = Path.GetFileName(sourceFilePath)
+
+            ' If source is already a relative path inside storage, reuse it
+            If Not Path.IsPathRooted(sourceFilePath) OrElse sourceFilePath.StartsWith("Calibration\", StringComparison.OrdinalIgnoreCase) Then
+                relativePath = sourceFilePath
+            Else
+                ' Copy file into designated folder
+                Dim storageRoot = ProjectSettings.GetFileStorageRoot()
+                Dim cleanCycle = If(String.IsNullOrWhiteSpace(cycleName), "DefaultCycle", cycleName.Replace("/", "-").Replace("\", "-").Replace("'", ""))
+                Dim targetFolder = Path.Combine(storageRoot, "Calibration", "Reports", calType, cleanCycle)
+                If Not Directory.Exists(targetFolder) Then
+                    Directory.CreateDirectory(targetFolder)
+                End If
+
+                Dim uniqueName = $"{DateTime.Now:yyyyMMddHHmmss}_{controlNo.Replace("/", "-").Replace("\", "-")}_{originalName}"
+                Dim destPath = Path.Combine(targetFolder, uniqueName)
+                File.Copy(sourceFilePath, destPath, True)
+
+                ' Relative path
+                relativePath = Path.Combine("Calibration", "Reports", calType, cleanCycle, uniqueName)
+            End If
+
+            ' Save / Update record in DB
+            If MySQLDBConnect() = 1 Then
+                Dim currentUser = Application.Current.Properties("Username")?.ToString()
+                Dim sql = "INSERT INTO calibration_documents (ControlNo, CycleName, CalibrationType, FormName, DocumentName, FilePath, UploadedBy, UploadedDate) " &
+                          "VALUES (@ctrl, @cycle, @type, @form, @docName, @path, @user, NOW()) " &
+                          "ON DUPLICATE KEY UPDATE FormName = @form, DocumentName = @docName, FilePath = @path, UploadedBy = @user, UploadedDate = NOW()"
+                Using cmd As New MySqlCommand(sql, _con)
+                    cmd.Parameters.AddWithValue("@ctrl", controlNo)
+                    cmd.Parameters.AddWithValue("@cycle", If(String.IsNullOrEmpty(cycleName), "", cycleName))
+                    cmd.Parameters.AddWithValue("@type", calType)
+                    cmd.Parameters.AddWithValue("@form", formName)
+                    cmd.Parameters.AddWithValue("@docName", originalName)
+                    cmd.Parameters.AddWithValue("@path", relativePath)
+                    cmd.Parameters.AddWithValue("@user", If(currentUser, "System"))
+                    cmd.ExecuteNonQuery()
+                End Using
+            End If
+
+            Return relativePath
+        Catch ex As Exception
+            Console.WriteLine("SaveCalibrationDocument Error: " & ex.Message)
+            Return ""
+        End Try
+    End Function
+
+    Public Function GetCalibrationDocument(controlNo As String, cycleName As String, Optional calType As String = "") As DataTable
+        Try
+            EnsureCalibrationDocumentsTableExists()
+            Dim q = $"SELECT * FROM calibration_documents WHERE ControlNo = '{controlNo.Replace("'", "''")}' AND (CycleName = '{cycleName.Replace("'", "''")}' OR '{cycleName.Replace("'", "''")}' = '')"
+            If Not String.IsNullOrWhiteSpace(calType) Then
+                q &= $" AND CalibrationType = '{calType.Replace("'", "''")}'"
+            End If
+            q &= " ORDER BY id DESC LIMIT 1"
+            Return ReadDatatable(q)
+        Catch ex As Exception
+            Console.WriteLine("GetCalibrationDocument Error: " & ex.Message)
+            Return New DataTable()
+        End Try
+    End Function
+
+    Public Function DeleteCalibrationDocument(controlNo As String, cycleName As String, Optional calType As String = "") As Boolean
+        Try
+            If MySQLDBConnect() = 1 Then
+                Dim sql = "DELETE FROM calibration_documents WHERE ControlNo = @ctrl AND (CycleName = @cycle OR @cycle = '')"
+                If Not String.IsNullOrWhiteSpace(calType) Then
+                    sql &= " AND CalibrationType = @type"
+                End If
+                Using cmd As New MySqlCommand(sql, _con)
+                    cmd.Parameters.AddWithValue("@ctrl", controlNo)
+                    cmd.Parameters.AddWithValue("@cycle", If(String.IsNullOrEmpty(cycleName), "", cycleName))
+                    If Not String.IsNullOrWhiteSpace(calType) Then
+                        cmd.Parameters.AddWithValue("@type", calType)
+                    End If
+                    Return cmd.ExecuteNonQuery() > 0
+                End Using
+            End If
+        Catch ex As Exception
+            Console.WriteLine("DeleteCalibrationDocument Error: " & ex.Message)
+        End Try
+        Return False
+    End Function
+
+    Public Shared Function GetFullFilePath(relativePath As String) As String
+        If String.IsNullOrWhiteSpace(relativePath) Then Return ""
+        If Path.IsPathRooted(relativePath) AndAlso File.Exists(relativePath) Then Return relativePath
+
+        ' Check configured root
+        Dim root = ProjectSettings.GetFileStorageRoot()
+        Dim path1 = Path.Combine(root, relativePath)
+        If File.Exists(path1) Then Return path1
+
+        ' Check AppDomain BaseDirectory
+        Dim path2 = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, relativePath)
+        If File.Exists(path2) Then Return path2
+
+        Return path1
+    End Function
+
     Public Function CheckRFIDExists(rfid As String, Optional excludeControlNo As String = "") As String
         Try
             If MySQLDBConnect() = 1 Then
@@ -5574,19 +5886,34 @@ Public Class MySQLClass
     Public Function GetCategoriesForType(typeName As String) As List(Of String)
         Dim categories As New List(Of String)()
         Try
-            ' First try exact match
-            Dim dt = ReadDatatable($"SELECT calibration_category FROM calibration_template WHERE LOWER(type_name) = LOWER('{typeName.Replace("'", "''")}')")
+            If String.IsNullOrWhiteSpace(typeName) Then Return categories
+            Dim safeType = typeName.Trim().Replace("'", "''")
+
+            ' 1. First try exact match
+            Dim dt = ReadDatatable($"SELECT DISTINCT calibration_category FROM calibration_template WHERE LOWER(type_name) = LOWER('{safeType}')")
+
+            ' 2. Bidirectional Substring Match (e.g. 'Bevel Protractor' contains 'Bevel', 'V-Anvil Micrometer' contains 'V Anvil')
             If dt.Rows.Count = 0 Then
-                ' Fallback: try partial/fuzzy match on each word token
-                Dim tokens = typeName.Split(" "c).Where(Function(t) t.Length > 3).ToArray()
-                Dim whereClause = String.Join(" AND ", tokens.Select(Function(t) $"type_name LIKE '%{t.Replace("'", "''")}%'"))
-                If Not String.IsNullOrEmpty(whereClause) Then
-                    dt = ReadDatatable($"SELECT calibration_category FROM calibration_template WHERE {whereClause}")
+                Dim cleanName = typeName.Replace("-", " ").Replace("_", " ").Trim()
+                Dim safeClean = cleanName.Replace("'", "''")
+                dt = ReadDatatable($"SELECT DISTINCT calibration_category FROM calibration_template WHERE (LOWER('{safeClean}') LIKE CONCAT('%', LOWER(type_name), '%') OR LOWER(type_name) LIKE CONCAT('%', LOWER('{safeClean}'), '%'))")
+            End If
+
+            ' 3. Tokenized Match on significant words
+            If dt.Rows.Count = 0 Then
+                Dim tokens = typeName.Split(New Char() {" "c, "-"c, "_"c, "/"c}, StringSplitOptions.RemoveEmptyEntries).
+                             Where(Function(t) t.Length >= 3 AndAlso Not {"gauge", "meter", "tool", "vernier"}.Contains(t.ToLower())).ToArray()
+                If tokens.Length > 0 Then
+                    Dim orClauses = String.Join(" OR ", tokens.Select(Function(t) $"LOWER(type_name) LIKE '%{t.ToLower().Replace("'", "''")}%'"))
+                    dt = ReadDatatable($"SELECT DISTINCT calibration_category FROM calibration_template WHERE {orClauses}")
                 End If
             End If
+
             For Each row As DataRow In dt.Rows
                 Dim cat = row("calibration_category").ToString()
-                If Not String.IsNullOrEmpty(cat) Then categories.Add(cat)
+                If Not String.IsNullOrEmpty(cat) AndAlso Not categories.Contains(cat) Then
+                    categories.Add(cat)
+                End If
             Next
         Catch ex As Exception
             Console.WriteLine("GetCategoriesForType Error: " & ex.Message)
@@ -5596,10 +5923,38 @@ Public Class MySQLClass
 
     Public Function GetFormByCalibrationCategory(typeName As String, calibrationCategory As String) As String
         Try
-            Dim dt = ReadDatatable($"SELECT form_name FROM calibration_template WHERE type_name = '{typeName.Replace("'", "''")}' AND calibration_category = '{calibrationCategory.Replace("'", "''")}'")
-            If dt.Rows.Count > 0 Then
-                Return dt.Rows(0)("form_name").ToString()
+            If String.IsNullOrWhiteSpace(typeName) Then Return ""
+            Dim safeType = typeName.Trim().Replace("'", "''")
+            Dim safeCat = If(String.IsNullOrEmpty(calibrationCategory), "", calibrationCategory.Trim().Replace("'", "''"))
+
+            ' 1. Exact match
+            Dim query = $"SELECT form_name FROM calibration_template WHERE LOWER(type_name) = LOWER('{safeType}')"
+            If Not String.IsNullOrEmpty(safeCat) Then query &= $" AND (calibration_category = '{safeCat}' OR calibration_category = 'All Ranges')"
+            query &= " ORDER BY id DESC LIMIT 1"
+            Dim dt = ReadDatatable(query)
+            If dt.Rows.Count > 0 Then Return dt.Rows(0)("form_name").ToString()
+
+            ' 2. Bidirectional Substring Match
+            Dim cleanName = typeName.Replace("-", " ").Replace("_", " ").Trim()
+            Dim safeClean = cleanName.Replace("'", "''")
+            query = $"SELECT form_name FROM calibration_template WHERE (LOWER('{safeClean}') LIKE CONCAT('%', LOWER(type_name), '%') OR LOWER(type_name) LIKE CONCAT('%', LOWER('{safeClean}'), '%'))"
+            If Not String.IsNullOrEmpty(safeCat) Then query &= $" AND (calibration_category = '{safeCat}' OR calibration_category = 'All Ranges')"
+            query &= " ORDER BY id DESC LIMIT 1"
+            dt = ReadDatatable(query)
+            If dt.Rows.Count > 0 Then Return dt.Rows(0)("form_name").ToString()
+
+            ' 3. Token match
+            Dim tokens = typeName.Split(New Char() {" "c, "-"c, "_"c, "/"c}, StringSplitOptions.RemoveEmptyEntries).
+                         Where(Function(t) t.Length >= 3 AndAlso Not {"gauge", "meter", "tool", "vernier"}.Contains(t.ToLower())).ToArray()
+            If tokens.Length > 0 Then
+                Dim orClauses = String.Join(" OR ", tokens.Select(Function(t) $"LOWER(type_name) LIKE '%{t.ToLower().Replace("'", "''")}%'"))
+                query = $"SELECT form_name FROM calibration_template WHERE ({orClauses})"
+                If Not String.IsNullOrEmpty(safeCat) Then query &= $" AND (calibration_category = '{safeCat}' OR calibration_category = 'All Ranges')"
+                query &= " ORDER BY id DESC LIMIT 1"
+                dt = ReadDatatable(query)
+                If dt.Rows.Count > 0 Then Return dt.Rows(0)("form_name").ToString()
             End If
+
         Catch ex As Exception
             Console.WriteLine("GetFormByCalibrationCategory Error: " & ex.Message)
         End Try
@@ -7194,6 +7549,17 @@ Public Class MySQLClass
     Public Function InsertNGRecord(controlNo As String, instrumentName As String, department As String, cycleName As String, reason As String, calDate As Date, dueDate As Date, calStatus As String) As Boolean
         Try
             If MySQLDBConnect() = 1 Then
+                ' Deduplicate: remove any previous NG record for this control number and cycle first
+                Try
+                    Dim delSql = "DELETE FROM ng_list WHERE control_no = @ctrl AND (CycleName = @cycle OR @cycle = '' OR CycleName IS NULL)"
+                    Using cmdDel As New MySqlCommand(delSql, _con)
+                        cmdDel.Parameters.AddWithValue("@ctrl", controlNo)
+                        cmdDel.Parameters.AddWithValue("@cycle", If(String.IsNullOrEmpty(cycleName), "", cycleName))
+                        cmdDel.ExecuteNonQuery()
+                    End Using
+                Catch
+                End Try
+
                 Dim sql = "INSERT INTO ng_list (instrument_name, control_no, Department, status, calibrated_date, due_date, calibration_status, reason, CycleName) " &
                           "VALUES (@name, @ctrl, @dept, 'NG', @calDate, @dueDate, @status, @reason, @cycle)"
                 Using cmd As New MySqlCommand(sql, _con)
@@ -7210,6 +7576,354 @@ Public Class MySQLClass
             End If
         Catch ex As Exception
             Console.WriteLine("InsertNGRecord Error: " & ex.Message)
+        End Try
+        Return False
+    End Function
+
+    Public Sub EnsureRFIDBackupTableExists()
+        Try
+            If MySQLDBConnect() = 1 Then
+                Dim sql = "CREATE TABLE IF NOT EXISTS rfid_backup (" &
+                          "ControlNo VARCHAR(255) NOT NULL, " &
+                          "CycleName VARCHAR(255) NOT NULL, " &
+                          "RFID_tag VARCHAR(255), " &
+                          "PreviousStatus VARCHAR(255), " &
+                          "PreviousRemarks TEXT, " &
+                          "BackupDate DATETIME, " &
+                          "PRIMARY KEY (ControlNo, CycleName)" &
+                          ")"
+                Using cmd As New MySqlCommand(sql, _con)
+                    cmd.ExecuteNonQuery()
+                End Using
+
+                Try
+                    Using cmdCol1 As New MySqlCommand("ALTER TABLE rfid_backup ADD COLUMN PreviousStatus VARCHAR(255)", _con)
+                        cmdCol1.ExecuteNonQuery()
+                    End Using
+                Catch
+                End Try
+                Try
+                    Using cmdCol2 As New MySqlCommand("ALTER TABLE rfid_backup ADD COLUMN PreviousRemarks TEXT", _con)
+                        cmdCol2.ExecuteNonQuery()
+                    End Using
+                Catch
+                End Try
+
+                ' Clean up any active interchangeability rows where Remarks was previously set to 'Calibration reversed from NG to OK'
+                Try
+                    Dim dtReversed = ReadDatatable("SELECT ControlNo, CycleName FROM interchangeability WHERE Remarks = 'Calibration reversed from NG to OK'")
+                    For Each rRev As DataRow In dtReversed.Rows
+                        Dim cNo = rRev("ControlNo").ToString()
+                        Dim cCyc = rRev("CycleName").ToString()
+                        Dim dtH = ReadDatatable($"SELECT Remarks FROM interchange_history WHERE ControlNo = '{cNo.Replace("'", "''")}' AND Status != 'WOP' AND Remarks NOT LIKE '%Calibration%' ORDER BY id DESC LIMIT 1")
+                        Dim origRem = If(dtH.Rows.Count > 0 AndAlso Not IsDBNull(dtH.Rows(0)("Remarks")), dtH.Rows(0)("Remarks").ToString(), "")
+                        ExecuteNonQuery($"UPDATE interchangeability SET Remarks = '{origRem.Replace("'", "''")}' WHERE ControlNo = '{cNo.Replace("'", "''")}' AND (CycleName = '{cCyc.Replace("'", "''")}' OR '{cCyc.Replace("'", "''")}' = '') AND Remarks = 'Calibration reversed from NG to OK'")
+                    Next
+                Catch
+                End Try
+            End If
+        Catch ex As Exception
+            Console.WriteLine("EnsureRFIDBackupTableExists Error: " & ex.Message)
+        End Try
+    End Sub
+
+    Public Sub BackupRFIDTag(controlNo As String, cycleName As String)
+        If String.IsNullOrWhiteSpace(controlNo) Then Return
+        Try
+            EnsureRFIDBackupTableExists()
+            If MySQLDBConnect() = 1 Then
+                Dim rfid = GetRFIDTag(controlNo)
+                Dim prevStatus As String = "Received"
+                Dim prevRemarks As String = ""
+
+                Dim dt = ReadDatatable($"SELECT RFID_tag, Status, Remarks FROM interchangeability WHERE ControlNo = '{controlNo.Replace("'", "''")}' AND (CycleName = '{cycleName.Replace("'", "''")}' OR '{cycleName.Replace("'", "''")}' = '') LIMIT 1")
+                If dt.Rows.Count > 0 Then
+                    Dim row = dt.Rows(0)
+                    If String.IsNullOrWhiteSpace(rfid) AndAlso Not IsDBNull(row("RFID_tag")) Then
+                        rfid = row("RFID_tag").ToString()
+                    End If
+                    Dim curStatus = If(Not IsDBNull(row("Status")), row("Status").ToString().Trim(), "")
+                    Dim curRemarks = If(Not IsDBNull(row("Remarks")), row("Remarks").ToString(), "")
+
+                    If Not String.IsNullOrEmpty(curStatus) AndAlso Not curStatus.Equals("WOP", StringComparison.OrdinalIgnoreCase) AndAlso Not curRemarks.Contains("Calibration NG") Then
+                        prevStatus = curStatus
+                        prevRemarks = curRemarks
+                    Else
+                        Dim dtHist = ReadDatatable($"SELECT Status, Remarks FROM interchange_history WHERE ControlNo = '{controlNo.Replace("'", "''")}' AND Status != 'WOP' AND Remarks NOT LIKE '%Calibration NG%' AND Remarks NOT LIKE '%Calibration reversed%' ORDER BY id DESC LIMIT 1")
+                        If dtHist.Rows.Count > 0 Then
+                            prevStatus = dtHist.Rows(0)("Status").ToString().Trim()
+                            prevRemarks = If(Not IsDBNull(dtHist.Rows(0)("Remarks")), dtHist.Rows(0)("Remarks").ToString(), "")
+                        End If
+                    End If
+                End If
+
+                If Not String.IsNullOrWhiteSpace(rfid) OrElse Not String.IsNullOrEmpty(prevStatus) Then
+                    Dim sql = "INSERT INTO rfid_backup (ControlNo, CycleName, RFID_tag, PreviousStatus, PreviousRemarks, BackupDate) " &
+                              "VALUES (@ctrl, @cycle, @rfid, @status, @rem, NOW()) " &
+                              "ON DUPLICATE KEY UPDATE " &
+                              "RFID_tag = IF(@rfid IS NOT NULL AND @rfid != '', @rfid, RFID_tag), " &
+                              "PreviousStatus = IF(@status != 'WOP' AND @status != '', @status, PreviousStatus), " &
+                              "PreviousRemarks = IF(@status != 'WOP', @rem, PreviousRemarks), " &
+                              "BackupDate = NOW()"
+                    Using cmd As New MySqlCommand(sql, _con)
+                        cmd.Parameters.AddWithValue("@ctrl", controlNo)
+                        cmd.Parameters.AddWithValue("@cycle", cycleName)
+                        cmd.Parameters.AddWithValue("@rfid", If(String.IsNullOrEmpty(rfid), "", rfid))
+                        cmd.Parameters.AddWithValue("@status", prevStatus)
+                        cmd.Parameters.AddWithValue("@rem", prevRemarks)
+                        cmd.ExecuteNonQuery()
+                    End Using
+                End If
+            End If
+        Catch ex As Exception
+            Console.WriteLine("BackupRFIDTag Error: " & ex.Message)
+        End Try
+    End Sub
+
+    Public Function RestoreRFIDTag(controlNo As String, cycleName As String) As String
+        If String.IsNullOrWhiteSpace(controlNo) Then Return ""
+        Dim restoredRfid As String = ""
+        Try
+            EnsureRFIDBackupTableExists()
+            If MySQLDBConnect() = 1 Then
+                ' 1. Look up backed up tag
+                Dim sql = "SELECT RFID_tag FROM rfid_backup WHERE ControlNo = @ctrl AND (CycleName = @cycle OR @cycle = '' OR CycleName IS NULL) LIMIT 1"
+                Using cmd As New MySqlCommand(sql, _con)
+                    cmd.Parameters.AddWithValue("@ctrl", controlNo)
+                    cmd.Parameters.AddWithValue("@cycle", cycleName)
+                    Dim res = cmd.ExecuteScalar()
+                    If res IsNot Nothing AndAlso Not IsDBNull(res) AndAlso Not String.IsNullOrWhiteSpace(res.ToString()) Then
+                        restoredRfid = res.ToString().Trim()
+                    End If
+                End Using
+
+                ' Fallback: If not in rfid_backup, check receive table
+                If String.IsNullOrWhiteSpace(restoredRfid) Then
+                    Dim dtRec = ReadDatatable($"SELECT RFID_tag FROM `receive` WHERE ControlNo = '{controlNo.Replace("'", "''")}' AND (CycleName = '{cycleName.Replace("'", "''")}' OR '{cycleName.Replace("'", "''")}' = '') AND RFID_tag IS NOT NULL AND RFID_tag != '' ORDER BY id DESC LIMIT 1")
+                    If dtRec.Rows.Count > 0 Then
+                        restoredRfid = dtRec.Rows(0)("RFID_tag").ToString().Trim()
+                    End If
+                End If
+
+                ' Fallback 2: Check interchange_history
+                If String.IsNullOrWhiteSpace(restoredRfid) Then
+                    Dim dtHist = ReadDatatable($"SELECT RFID_tag FROM interchange_history WHERE ControlNo = '{controlNo.Replace("'", "''")}' AND RFID_tag IS NOT NULL AND RFID_tag != '' ORDER BY id DESC LIMIT 1")
+                    If dtHist.Rows.Count > 0 Then
+                        restoredRfid = dtHist.Rows(0)("RFID_tag").ToString().Trim()
+                    End If
+                End If
+
+                If Not String.IsNullOrWhiteSpace(restoredRfid) Then
+                    ' Write back to interchangeability
+                    Dim qInterchange = "UPDATE interchangeability SET RFID_tag = @rfid WHERE ControlNo = @ctrl AND (CycleName = @cycle OR @cycle = '' OR CycleName IS NULL)"
+                    Using cmdInter As New MySqlCommand(qInterchange, _con)
+                        cmdInter.Parameters.AddWithValue("@rfid", restoredRfid)
+                        cmdInter.Parameters.AddWithValue("@ctrl", controlNo)
+                        cmdInter.Parameters.AddWithValue("@cycle", If(String.IsNullOrEmpty(cycleName), "", cycleName))
+                        cmdInter.ExecuteNonQuery()
+                    End Using
+
+                    ' Write back to receive
+                    Try
+                        Dim qRec = "UPDATE `receive` SET RFID_tag = @rfid WHERE ControlNo = @ctrl AND (CycleName = @cycle OR @cycle = '' OR CycleName IS NULL)"
+                        Using cmdRec As New MySqlCommand(qRec, _con)
+                            cmdRec.Parameters.AddWithValue("@rfid", restoredRfid)
+                            cmdRec.Parameters.AddWithValue("@ctrl", controlNo)
+                            cmdRec.Parameters.AddWithValue("@cycle", If(String.IsNullOrEmpty(cycleName), "", cycleName))
+                            cmdRec.ExecuteNonQuery()
+                        End Using
+                    Catch exRec As Exception
+                    End Try
+
+                    ' Write back to type table
+                    Dim typeTables = GetAllTypeTables()
+                    For Each tbl In typeTables
+                        Try
+                            Dim qTbl = $"UPDATE `{tbl}` SET RFID_tag = @rfid WHERE ControlNo = @ctrl"
+                            Using cmdTbl As New MySqlCommand(qTbl, _con)
+                                cmdTbl.Parameters.AddWithValue("@rfid", restoredRfid)
+                                cmdTbl.Parameters.AddWithValue("@ctrl", controlNo)
+                                cmdTbl.ExecuteNonQuery()
+                            End Using
+                        Catch
+                        End Try
+                    Next
+
+                    ' Delete backup record now that it's restored
+                    Dim qDel = "DELETE FROM rfid_backup WHERE ControlNo = @ctrl AND (CycleName = @cycle OR @cycle = '' OR CycleName IS NULL)"
+                    Using cmdDel As New MySqlCommand(qDel, _con)
+                        cmdDel.Parameters.AddWithValue("@ctrl", controlNo)
+                        cmdDel.Parameters.AddWithValue("@cycle", If(String.IsNullOrEmpty(cycleName), "", cycleName))
+                        cmdDel.ExecuteNonQuery()
+                    End Using
+                End If
+            End If
+        Catch ex As Exception
+            Console.WriteLine("RestoreRFIDTag Error: " & ex.Message)
+        End Try
+        Return restoredRfid
+    End Function
+
+    Public Function HandleCalibrationNG(controlNo As String, cycleName As String, dept As String, instName As String, color As String, size As String, calibDate As Date, remarks As String, calStatus As String) As Boolean
+        Try
+            Dim ngReason = If(Not String.IsNullOrWhiteSpace(remarks), remarks.Trim(), "Calibration NG")
+            Dim wopReason = "Calibration NG"
+            If Not String.IsNullOrWhiteSpace(remarks) Then
+                wopReason &= ": " & remarks.Trim()
+            End If
+
+            Dim dueDate = calibDate.AddYears(1).AddDays(-1)
+
+            ' 1. Backup current RFID tag, previous status, and previous remarks before clearing
+            BackupRFIDTag(controlNo, cycleName)
+
+            ' 2. Insert NG record
+            InsertNGRecord(controlNo, instName, dept, cycleName, ngReason, calibDate, dueDate, calStatus)
+
+            ' 3. Insert WOP record
+            InsertWOPRecord(controlNo, cycleName, dept, instName, color, wopReason)
+
+            ' 4. Update Interchangeability to WOP
+            InsertInterchangeRecord(cycleName, controlNo, dept, instName, size, color, "WOP", wopReason)
+
+            ' 5. Clear RFID tag from active tables
+            ClearRFIDTag(controlNo)
+
+            Return True
+        Catch ex As Exception
+            Console.WriteLine("HandleCalibrationNG Error: " & ex.Message)
+            Return False
+        End Try
+    End Function
+
+    Public Function HandleCalibrationReverseNGToOK(controlNo As String, cycleName As String, dept As String, instName As String, color As String, size As String, calibDate As Date) As Boolean
+        Try
+            If MySQLDBConnect() = 1 Then
+                ' Retrieve backed up state before deleting backup
+                Dim prevStatus As String = ""
+                Dim prevRemarks As String = ""
+                Try
+                    EnsureRFIDBackupTableExists()
+                    Dim dtBkp = ReadDatatable($"SELECT PreviousStatus, PreviousRemarks FROM rfid_backup WHERE ControlNo = '{controlNo.Replace("'", "''")}' AND (CycleName = '{cycleName.Replace("'", "''")}' OR '{cycleName.Replace("'", "''")}' = '') LIMIT 1")
+                    If dtBkp.Rows.Count > 0 Then
+                        prevStatus = If(Not IsDBNull(dtBkp.Rows(0)("PreviousStatus")), dtBkp.Rows(0)("PreviousStatus").ToString().Trim(), "")
+                        prevRemarks = If(Not IsDBNull(dtBkp.Rows(0)("PreviousRemarks")), dtBkp.Rows(0)("PreviousRemarks").ToString(), "")
+                    End If
+                Catch exBkp As Exception
+                End Try
+
+                ' If backup didn't have valid previous status or had WOP, fetch clean history
+                If String.IsNullOrEmpty(prevStatus) OrElse prevStatus.Equals("WOP", StringComparison.OrdinalIgnoreCase) Then
+                    Dim dtHist = ReadDatatable($"SELECT Status, Remarks FROM interchange_history WHERE ControlNo = '{controlNo.Replace("'", "''")}' AND Status != 'WOP' AND Remarks NOT LIKE '%Calibration NG%' AND Remarks NOT LIKE '%Calibration reversed%' ORDER BY id DESC LIMIT 1")
+                    If dtHist.Rows.Count > 0 Then
+                        prevStatus = dtHist.Rows(0)("Status").ToString().Trim()
+                        prevRemarks = If(Not IsDBNull(dtHist.Rows(0)("Remarks")), dtHist.Rows(0)("Remarks").ToString(), "")
+                    Else
+                        prevStatus = "Received"
+                        prevRemarks = ""
+                    End If
+                End If
+
+                ' Clean up any leftover calibration text if it got captured into remarks
+                If prevRemarks.Contains("Calibration reversed from NG to OK") OrElse prevRemarks.Contains("Calibration NG") Then
+                    Dim dtHist2 = ReadDatatable($"SELECT Remarks FROM interchange_history WHERE ControlNo = '{controlNo.Replace("'", "''")}' AND Status != 'WOP' AND Remarks NOT LIKE '%Calibration%' ORDER BY id DESC LIMIT 1")
+                    If dtHist2.Rows.Count > 0 Then
+                        prevRemarks = If(Not IsDBNull(dtHist2.Rows(0)("Remarks")), dtHist2.Rows(0)("Remarks").ToString(), "")
+                    Else
+                        prevRemarks = ""
+                    End If
+                End If
+
+                ' 1. Delete from wop table
+                Try
+                    Dim delWopSql = "DELETE FROM wop WHERE ControlNo = @ctrl AND (CycleName = @cycle OR @cycle = '' OR CycleName IS NULL)"
+                    Using cmdWop As New MySqlCommand(delWopSql, _con)
+                        cmdWop.Parameters.AddWithValue("@ctrl", controlNo)
+                        cmdWop.Parameters.AddWithValue("@cycle", If(String.IsNullOrEmpty(cycleName), "", cycleName))
+                        cmdWop.ExecuteNonQuery()
+                    End Using
+                Catch exWop As Exception
+                    Console.WriteLine("HandleCalibrationReverseNGToOK WOP Error: " & exWop.Message)
+                End Try
+
+                ' 2. Delete from ng_list table
+                Try
+                    Dim delNgSql = "DELETE FROM ng_list WHERE control_no = @ctrl AND (CycleName = @cycle OR @cycle = '' OR CycleName IS NULL)"
+                    Using cmdNg As New MySqlCommand(delNgSql, _con)
+                        cmdNg.Parameters.AddWithValue("@ctrl", controlNo)
+                        cmdNg.Parameters.AddWithValue("@cycle", If(String.IsNullOrEmpty(cycleName), "", cycleName))
+                        cmdNg.ExecuteNonQuery()
+                    End Using
+                Catch exNg As Exception
+                    Console.WriteLine("HandleCalibrationReverseNGToOK NG List Error: " & exNg.Message)
+                End Try
+
+                ' 3. Restore RFID tag
+                Dim restoredRfid As String = ""
+                Try
+                    restoredRfid = RestoreRFIDTag(controlNo, cycleName)
+                Catch exRfid As Exception
+                    Console.WriteLine("HandleCalibrationReverseNGToOK RFID Restore Error: " & exRfid.Message)
+                End Try
+
+                ' 4. Revert Interchangeability to original Status and original Remarks
+                Try
+                    Dim currentUser = Application.Current.Properties("Username")?.ToString()
+                    Dim targetStatus = If(String.IsNullOrEmpty(prevStatus), "Received", prevStatus)
+
+                    Dim updateInterchange = "UPDATE interchangeability SET Status = @status, Remarks = @rem, ActionDate = @date, ActionTime = @time, ActionBy = @user, " &
+                                           "RFID_tag = IF(@rfid IS NOT NULL AND @rfid != '', @rfid, RFID_tag) " &
+                                           "WHERE ControlNo = @ctrl AND (CycleName = @cycle OR @cycle = '' OR CycleName IS NULL)"
+                    Using cmdInter As New MySqlCommand(updateInterchange, _con)
+                        cmdInter.Parameters.AddWithValue("@status", targetStatus)
+                        cmdInter.Parameters.AddWithValue("@rem", prevRemarks)
+                        cmdInter.Parameters.AddWithValue("@date", DateTime.Today)
+                        cmdInter.Parameters.AddWithValue("@time", DateTime.Now.TimeOfDay)
+                        cmdInter.Parameters.AddWithValue("@user", If(currentUser, "System"))
+                        cmdInter.Parameters.AddWithValue("@rfid", If(String.IsNullOrEmpty(restoredRfid), DirectCast(DBNull.Value, Object), restoredRfid))
+                        cmdInter.Parameters.AddWithValue("@ctrl", controlNo)
+                        cmdInter.Parameters.AddWithValue("@cycle", If(String.IsNullOrEmpty(cycleName), "", cycleName))
+                        Dim rowsAff = cmdInter.ExecuteNonQuery()
+                        If rowsAff = 0 Then
+                            ' Fallback update by ControlNo alone
+                            Dim updateFallback = "UPDATE interchangeability SET Status = @status, Remarks = @rem, ActionDate = @date, ActionTime = @time, ActionBy = @user, " &
+                                                 "RFID_tag = IF(@rfid IS NOT NULL AND @rfid != '', @rfid, RFID_tag) " &
+                                                 "WHERE ControlNo = @ctrl"
+                            Using cmdFb As New MySqlCommand(updateFallback, _con)
+                                cmdFb.Parameters.AddWithValue("@status", targetStatus)
+                                cmdFb.Parameters.AddWithValue("@rem", prevRemarks)
+                                cmdFb.Parameters.AddWithValue("@date", DateTime.Today)
+                                cmdFb.Parameters.AddWithValue("@time", DateTime.Now.TimeOfDay)
+                                cmdFb.Parameters.AddWithValue("@user", If(currentUser, "System"))
+                                cmdFb.Parameters.AddWithValue("@rfid", If(String.IsNullOrEmpty(restoredRfid), DirectCast(DBNull.Value, Object), restoredRfid))
+                                cmdFb.Parameters.AddWithValue("@ctrl", controlNo)
+                                cmdFb.ExecuteNonQuery()
+                            End Using
+                        End If
+                    End Using
+                Catch exInter As Exception
+                    Console.WriteLine("HandleCalibrationReverseNGToOK Interchange Error: " & exInter.Message)
+                End Try
+
+                ' 5. Log in Interchange History (Audit trail keeps the reversal log)
+                Try
+                    Dim targetStatus = If(String.IsNullOrEmpty(prevStatus), "Received", prevStatus)
+                    LogInterchangeHistory(cycleName, controlNo, dept, instName, color, targetStatus, "Calibration reversed from NG to OK")
+                Catch exLog As Exception
+                    Console.WriteLine("HandleCalibrationReverseNGToOK History Log Error: " & exLog.Message)
+                End Try
+
+                ' 6. Update regular/reintroduction/new_addition/temp calibration status to OK
+                Try
+                    UpdateRegularCalibrationStatus(controlNo, calibDate, "OK", cycleName)
+                Catch exCal As Exception
+                    Console.WriteLine("HandleCalibrationReverseNGToOK Calib Status Error: " & exCal.Message)
+                End Try
+
+                Return True
+            End If
+        Catch ex As Exception
+            Console.WriteLine("HandleCalibrationReverseNGToOK Fatal Error: " & ex.Message)
         End Try
         Return False
     End Function
@@ -13993,6 +14707,128 @@ Public Class MySQLClass
             End Try
         End SyncLock
         Return "-"
+    End Function
+
+    ' ========================================================
+    ' Bevel Calibration Methods
+    ' ========================================================
+    Public Function GetBevelCalibrationData(controlNo As String, cycleName As String) As DataTable
+        Try
+            Dim q = $"SELECT * FROM bevel_calibration WHERE ControlNo = '{controlNo.Replace("'", "''")}' AND (CycleName = '{cycleName.Replace("'", "''")}' OR '{cycleName.Replace("'", "''")}' = '') ORDER BY id DESC LIMIT 1"
+            Return ReadDatatable(q)
+        Catch ex As Exception
+            Console.WriteLine("GetBevelCalibrationData Error: " & ex.Message)
+            Return New DataTable()
+        End Try
+    End Function
+
+    Public Function InsertBevelCalibration(controlNo As String, cycleName As String, calDate As DateTime?, dueDate As DateTime?, timeVal As String, statusVal As String, remarks As String) As Boolean
+        Try
+            If MySQLDBConnect() = 1 Then
+                Dim sql = "INSERT INTO bevel_calibration (RowType, ControlNo, CycleName, CalDate, DueDate, Time, Status, Remarks, created_at) " &
+                          "VALUES ('RECORD', @ctrl, @cycle, @calDate, @dueDate, @time, @status, @remarks, NOW())"
+                Using cmd As New MySqlCommand(sql, _con)
+                    cmd.Parameters.AddWithValue("@ctrl", controlNo)
+                    cmd.Parameters.AddWithValue("@cycle", If(String.IsNullOrEmpty(cycleName), "", cycleName))
+                    cmd.Parameters.AddWithValue("@calDate", If(calDate.HasValue, CObj(calDate.Value.ToString("yyyy-MM-dd")), DBNull.Value))
+                    cmd.Parameters.AddWithValue("@dueDate", If(dueDate.HasValue, CObj(dueDate.Value.ToString("yyyy-MM-dd")), DBNull.Value))
+                    cmd.Parameters.AddWithValue("@time", If(String.IsNullOrEmpty(timeVal), CObj(DateTime.Now.ToString("HH:mm:ss")), timeVal))
+                    cmd.Parameters.AddWithValue("@status", If(String.IsNullOrEmpty(statusVal), "OK", statusVal))
+                    cmd.Parameters.AddWithValue("@remarks", If(String.IsNullOrEmpty(remarks), DBNull.Value, CObj(remarks)))
+                    Return cmd.ExecuteNonQuery() > 0
+                End Using
+            End If
+        Catch ex As Exception
+            Console.WriteLine("InsertBevelCalibration Error: " & ex.Message)
+        End Try
+        Return False
+    End Function
+
+    Public Function UpdateBevelCalibration(controlNo As String, cycleName As String, calDate As DateTime?, dueDate As DateTime?, timeVal As String, statusVal As String, remarks As String) As Boolean
+        Try
+            If MySQLDBConnect() = 1 Then
+                Dim sql = "UPDATE bevel_calibration SET CalDate = @calDate, DueDate = @dueDate, Time = @time, Status = @status, Remarks = @remarks " &
+                          "WHERE ControlNo = @ctrl AND (CycleName = @cycle OR @cycle = '' OR @cycle IS NULL)"
+                Using cmd As New MySqlCommand(sql, _con)
+                    cmd.Parameters.AddWithValue("@ctrl", controlNo)
+                    cmd.Parameters.AddWithValue("@cycle", If(String.IsNullOrEmpty(cycleName), "", cycleName))
+                    cmd.Parameters.AddWithValue("@calDate", If(calDate.HasValue, CObj(calDate.Value.ToString("yyyy-MM-dd")), DBNull.Value))
+                    cmd.Parameters.AddWithValue("@dueDate", If(dueDate.HasValue, CObj(dueDate.Value.ToString("yyyy-MM-dd")), DBNull.Value))
+                    cmd.Parameters.AddWithValue("@time", If(String.IsNullOrEmpty(timeVal), CObj(DateTime.Now.ToString("HH:mm:ss")), timeVal))
+                    cmd.Parameters.AddWithValue("@status", If(String.IsNullOrEmpty(statusVal), "OK", statusVal))
+                    cmd.Parameters.AddWithValue("@remarks", If(String.IsNullOrEmpty(remarks), DBNull.Value, CObj(remarks)))
+                    Dim rows = cmd.ExecuteNonQuery()
+                    If rows = 0 Then
+                        Return InsertBevelCalibration(controlNo, cycleName, calDate, dueDate, timeVal, statusVal, remarks)
+                    End If
+                    Return True
+                End Using
+            End If
+        Catch ex As Exception
+            Console.WriteLine("UpdateBevelCalibration Error: " & ex.Message)
+        End Try
+        Return False
+    End Function
+
+    ' ========================================================
+    ' V Anvil Calibration Methods
+    ' ========================================================
+    Public Function GetVAnvilCalibrationData(controlNo As String, cycleName As String) As DataTable
+        Try
+            Dim q = $"SELECT * FROM v_anvil_calibration WHERE ControlNo = '{controlNo.Replace("'", "''")}' AND (CycleName = '{cycleName.Replace("'", "''")}' OR '{cycleName.Replace("'", "''")}' = '') ORDER BY id DESC LIMIT 1"
+            Return ReadDatatable(q)
+        Catch ex As Exception
+            Console.WriteLine("GetVAnvilCalibrationData Error: " & ex.Message)
+            Return New DataTable()
+        End Try
+    End Function
+
+    Public Function InsertVAnvilCalibration(controlNo As String, cycleName As String, calDate As DateTime?, dueDate As DateTime?, timeVal As String, statusVal As String, remarks As String) As Boolean
+        Try
+            If MySQLDBConnect() = 1 Then
+                Dim sql = "INSERT INTO v_anvil_calibration (RowType, ControlNo, CycleName, CalDate, DueDate, Time, Status, Remarks, created_at) " &
+                          "VALUES ('RECORD', @ctrl, @cycle, @calDate, @dueDate, @time, @status, @remarks, NOW())"
+                Using cmd As New MySqlCommand(sql, _con)
+                    cmd.Parameters.AddWithValue("@ctrl", controlNo)
+                    cmd.Parameters.AddWithValue("@cycle", If(String.IsNullOrEmpty(cycleName), "", cycleName))
+                    cmd.Parameters.AddWithValue("@calDate", If(calDate.HasValue, CObj(calDate.Value.ToString("yyyy-MM-dd")), DBNull.Value))
+                    cmd.Parameters.AddWithValue("@dueDate", If(dueDate.HasValue, CObj(dueDate.Value.ToString("yyyy-MM-dd")), DBNull.Value))
+                    cmd.Parameters.AddWithValue("@time", If(String.IsNullOrEmpty(timeVal), CObj(DateTime.Now.ToString("HH:mm:ss")), timeVal))
+                    cmd.Parameters.AddWithValue("@status", If(String.IsNullOrEmpty(statusVal), "OK", statusVal))
+                    cmd.Parameters.AddWithValue("@remarks", If(String.IsNullOrEmpty(remarks), DBNull.Value, CObj(remarks)))
+                    Return cmd.ExecuteNonQuery() > 0
+                End Using
+            End If
+        Catch ex As Exception
+            Console.WriteLine("InsertVAnvilCalibration Error: " & ex.Message)
+        End Try
+        Return False
+    End Function
+
+    Public Function UpdateVAnvilCalibration(controlNo As String, cycleName As String, calDate As DateTime?, dueDate As DateTime?, timeVal As String, statusVal As String, remarks As String) As Boolean
+        Try
+            If MySQLDBConnect() = 1 Then
+                Dim sql = "UPDATE v_anvil_calibration SET CalDate = @calDate, DueDate = @dueDate, Time = @time, Status = @status, Remarks = @remarks " &
+                          "WHERE ControlNo = @ctrl AND (CycleName = @cycle OR @cycle = '' OR @cycle IS NULL)"
+                Using cmd As New MySqlCommand(sql, _con)
+                    cmd.Parameters.AddWithValue("@ctrl", controlNo)
+                    cmd.Parameters.AddWithValue("@cycle", If(String.IsNullOrEmpty(cycleName), "", cycleName))
+                    cmd.Parameters.AddWithValue("@calDate", If(calDate.HasValue, CObj(calDate.Value.ToString("yyyy-MM-dd")), DBNull.Value))
+                    cmd.Parameters.AddWithValue("@dueDate", If(dueDate.HasValue, CObj(dueDate.Value.ToString("yyyy-MM-dd")), DBNull.Value))
+                    cmd.Parameters.AddWithValue("@time", If(String.IsNullOrEmpty(timeVal), CObj(DateTime.Now.ToString("HH:mm:ss")), timeVal))
+                    cmd.Parameters.AddWithValue("@status", If(String.IsNullOrEmpty(statusVal), "OK", statusVal))
+                    cmd.Parameters.AddWithValue("@remarks", If(String.IsNullOrEmpty(remarks), DBNull.Value, CObj(remarks)))
+                    Dim rows = cmd.ExecuteNonQuery()
+                    If rows = 0 Then
+                        Return InsertVAnvilCalibration(controlNo, cycleName, calDate, dueDate, timeVal, statusVal, remarks)
+                    End If
+                    Return True
+                End Using
+            End If
+        Catch ex As Exception
+            Console.WriteLine("UpdateVAnvilCalibration Error: " & ex.Message)
+        End Try
+        Return False
     End Function
 
 End Class
