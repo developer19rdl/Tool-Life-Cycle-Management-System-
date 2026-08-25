@@ -18,6 +18,11 @@ Public Class SpecialHeightGaugeCalibration
     Private _isTimeOutManual As Boolean = False
     Private _isPopulating As Boolean = False
 
+    Private _pendingDocSourcePath As String = ""
+    Private _attachedDocPath As String = ""
+    Private _docRemoved As Boolean = False
+    Private Property CalibrationType As String = "Gauge"
+
     Public Property IsEditMode As Boolean = False
     Public Property TargetCycle As String = ""
 
@@ -357,11 +362,23 @@ Public Class SpecialHeightGaugeCalibration
 
                     If dtDept.Rows.Count > 0 Then
                         Dim deptRow = dtDept.Rows(0)
-                        ComboLocation.Text = deptRow("Department").ToString()
-                        ComboColour.Text = deptRow("Color").ToString()
+                        Dim locVal = deptRow("Department").ToString()
+                        Dim colorVal = deptRow("Color").ToString()
+                        If Not ComboLocation.Items.Contains(locVal) Then ComboLocation.Items.Add(locVal)
+                        ComboLocation.Text = locVal
+                        If Not ComboColour.Items.Contains(colorVal) Then ComboColour.Items.Add(colorVal)
+                        ComboColour.Text = colorVal
                     Else
-                        If row.Table.Columns.Contains("Location") Then ComboLocation.Text = row("Location").ToString()
-                        If row.Table.Columns.Contains("Color") Then ComboColour.Text = row("Color").ToString()
+                        If row.Table.Columns.Contains("Location") Then
+                            Dim locVal = row("Location").ToString()
+                            If Not ComboLocation.Items.Contains(locVal) Then ComboLocation.Items.Add(locVal)
+                            ComboLocation.Text = locVal
+                        End If
+                        If row.Table.Columns.Contains("Color") Then
+                            Dim colorVal = row("Color").ToString()
+                            If Not ComboColour.Items.Contains(colorVal) Then ComboColour.Items.Add(colorVal)
+                            ComboColour.Text = colorVal
+                        End If
                     End If
 
                     _instrumentName = If(_category.Equals("Instrument", StringComparison.OrdinalIgnoreCase), If(row.Table.Columns.Contains("InstrumentName"), row("InstrumentName").ToString(), "Special Height Gauge"), If(row.Table.Columns.Contains("GaugeName"), row("GaugeName").ToString(), "Special Height Gauge"))
@@ -398,6 +415,7 @@ Public Class SpecialHeightGaugeCalibration
         If String.IsNullOrWhiteSpace(TxtControlNo.Text) OrElse String.IsNullOrWhiteSpace(TargetCycle) Then Return
 
         _isPopulating = True
+        Dim savedJudgement As String = ""
         Try
             Dim masterRow = MySqlCls.GetSpecialHeightGaugeMasterData(TxtControlNo.Text.Trim(), TargetCycle)
             If masterRow IsNot Nothing Then
@@ -406,8 +424,16 @@ Public Class SpecialHeightGaugeCalibration
                 End If
 
                 If Not IsDBNull(masterRow("Type")) Then ComboCategory.Text = masterRow("Type").ToString()
-                If Not IsDBNull(masterRow("Color")) Then ComboColour.Text = masterRow("Color").ToString()
-                If Not IsDBNull(masterRow("Location")) Then ComboLocation.Text = masterRow("Location").ToString()
+                If Not IsDBNull(masterRow("Color")) Then
+                    Dim colorVal = masterRow("Color").ToString()
+                    If Not ComboColour.Items.Contains(colorVal) Then ComboColour.Items.Add(colorVal)
+                    ComboColour.Text = colorVal
+                End If
+                If Not IsDBNull(masterRow("Location")) Then
+                    Dim locVal = masterRow("Location").ToString()
+                    If Not ComboLocation.Items.Contains(locVal) Then ComboLocation.Items.Add(locVal)
+                    ComboLocation.Text = locVal
+                End If
                 If Not IsDBNull(masterRow("Temperature")) Then TxtTemp.Text = masterRow("Temperature").ToString()
                 If Not IsDBNull(masterRow("Humidity")) Then TxtHumidity.Text = masterRow("Humidity").ToString()
                 If Not IsDBNull(masterRow("TMU")) Then TxtTMU.Text = masterRow("TMU").ToString()
@@ -428,10 +454,24 @@ Public Class SpecialHeightGaugeCalibration
                 If masterRow.Table.Columns.Contains("TotalTime") AndAlso Not IsDBNull(masterRow("TotalTime")) Then TxtTotalTime.Text = masterRow("TotalTime").ToString()
                 If Not IsDBNull(masterRow("Remark")) Then TxtRemark.Text = masterRow("Remark").ToString()
                 If masterRow.Table.Columns.Contains("Status") AndAlso Not IsDBNull(masterRow("Status")) Then
-                    ComboJudgement.Text = masterRow("Status").ToString()
+                    savedJudgement = masterRow("Status").ToString()
+                    ComboJudgement.Text = savedJudgement
                 ElseIf masterRow.Table.Columns.Contains("Judgement") AndAlso Not IsDBNull(masterRow("Judgement")) Then
-                    ComboJudgement.Text = masterRow("Judgement").ToString()
+                    savedJudgement = masterRow("Judgement").ToString()
+                    ComboJudgement.Text = savedJudgement
                 End If
+
+                ' Restore attached document
+                Try
+                    Dim dtDoc = MySqlCls.GetCalibrationDocument(TxtControlNo.Text.Trim(), TargetCycle, CalibrationType)
+                    If dtDoc.Rows.Count > 0 Then
+                        _attachedDocPath = dtDoc.Rows(0)("FilePath").ToString()
+                        TxtDocName.Text = dtDoc.Rows(0)("DocumentName").ToString()
+                        BtnViewDoc.Visibility = Visibility.Visible
+                        BtnRemoveDoc.Visibility = Visibility.Visible
+                    End If
+                Catch ex As Exception
+                End Try
 
                 Dim dtRecords = MySqlCls.GetSpecialHeightGaugeRecordData(TxtControlNo.Text.Trim(), TargetCycle)
                 GenerateObservationRows(dtRecords.Rows.Count)
@@ -469,6 +509,10 @@ Public Class SpecialHeightGaugeCalibration
             For Each row In _observationRows
                 ValidateRowBoxes(row)
             Next
+
+            If Not String.IsNullOrEmpty(savedJudgement) Then
+                ComboJudgement.Text = savedJudgement
+            End If
         Catch ex As Exception
             Console.WriteLine("PopulateCalibrationData Revalidation Error: " & ex.Message)
         End Try
@@ -722,12 +766,30 @@ Public Class SpecialHeightGaugeCalibration
         End If
 
         If success Then
-            MySqlCls.UpdateRegularCalibrationStatus(controlNo, calibDate, status, targetCyc)
-            MySqlCls.InsertResultRecord(controlNo, _category, _instrumentName, targetCyc)
-            CalibrationMasterCache.SaveMasters(controlNo, targetCyc, _selectedMasters)
+            Dim activeCycle = If(IsEditMode AndAlso Not String.IsNullOrEmpty(TargetCycle), TargetCycle, cycleName)
+            MySqlCls.UpdateRegularCalibrationStatus(controlNo, calibDate, status, activeCycle)
+            If Not String.IsNullOrEmpty(activeCycle) Then MySqlCls.InsertResultRecord(controlNo, _category, _instrumentName, activeCycle)
+
+            CalibrationMasterCache.SaveMasters(controlNo, activeCycle, _selectedMasters)
+
+            Dim ctrlNo = controlNo
+            Dim dtDept = MySqlCls.ReadDatatable($"SELECT * FROM department_list WHERE `Control No` = '{ctrlNo.Replace("'", "''")}' AND CycleName = '{activeCycle.Replace("'", "''")}' LIMIT 1")
+            Dim dept = If(dtDept.Rows.Count > 0, dtDept.Rows(0)("Department").ToString(), location)
+            Dim instName = If(dtDept.Rows.Count > 0, dtDept.Rows(0)("InstrumentName").ToString(), _instrumentName)
+            Dim colorVal = If(dtDept.Rows.Count > 0, dtDept.Rows(0)("Color").ToString(), color)
+            Dim sizeVal = If(dtDept.Rows.Count > 0 AndAlso dtDept.Columns.Contains("SizeandRange") AndAlso Not IsDBNull(dtDept.Rows(0)("SizeandRange")), dtDept.Rows(0)("SizeandRange").ToString(), size)
 
             If status = "NG" Then
-                ProcessNGFlow(controlNo, targetCyc, calibDate, status)
+                MySqlCls.HandleCalibrationNG(ctrlNo, activeCycle, dept, instName, colorVal, sizeVal, calibDate, remark, status)
+            ElseIf status = "OK" Then
+                MySqlCls.HandleCalibrationReverseNGToOK(ctrlNo, activeCycle, dept, instName, colorVal, sizeVal, calibDate)
+            End If
+
+            ' Save or Delete attached document
+            If Not String.IsNullOrEmpty(_pendingDocSourcePath) Then
+                MySqlCls.SaveCalibrationDocument(ctrlNo, activeCycle, CalibrationType, "SpecialHeightGauge", _pendingDocSourcePath)
+            ElseIf _docRemoved Then
+                MySqlCls.DeleteCalibrationDocument(ctrlNo, activeCycle, CalibrationType)
             End If
 
             MessageBox.Show("Record saved successfully.", "Success", MessageBoxButton.OK, MessageBoxImage.Information)
@@ -735,6 +797,50 @@ Public Class SpecialHeightGaugeCalibration
         Else
             MessageBox.Show("Failed to save record.", "Error", MessageBoxButton.OK, MessageBoxImage.Error)
         End If
+    End Sub
+
+    Private Sub BtnBrowseDoc_Click(sender As Object, e As RoutedEventArgs)
+        Try
+            Dim ofd As New Microsoft.Win32.OpenFileDialog()
+            ofd.Filter = "Document Files (*.pdf;*.jpg;*.png;*.xlsx)|*.pdf;*.jpg;*.png;*.xlsx|All Files (*.*)|*.*"
+            If ofd.ShowDialog() = True Then
+                _pendingDocSourcePath = ofd.FileName
+                _docRemoved = False
+                TxtDocName.Text = System.IO.Path.GetFileName(ofd.FileName)
+                BtnViewDoc.Visibility = Visibility.Visible
+                BtnRemoveDoc.Visibility = Visibility.Visible
+            End If
+        Catch ex As Exception
+            MessageBox.Show("Error selecting document: " & ex.Message, "Error", MessageBoxButton.OK, MessageBoxImage.Error)
+        End Try
+    End Sub
+
+    Private Sub BtnViewDoc_Click(sender As Object, e As RoutedEventArgs)
+        Try
+            Dim targetPath As String = ""
+            If Not String.IsNullOrEmpty(_pendingDocSourcePath) AndAlso System.IO.File.Exists(_pendingDocSourcePath) Then
+                targetPath = _pendingDocSourcePath
+            ElseIf Not String.IsNullOrEmpty(_attachedDocPath) Then
+                targetPath = MySQLClass.GetFullFilePath(_attachedDocPath)
+            End If
+
+            If Not String.IsNullOrEmpty(targetPath) AndAlso System.IO.File.Exists(targetPath) Then
+                Process.Start(New ProcessStartInfo(targetPath) With {.UseShellExecute = True})
+            Else
+                MessageBox.Show("Document file not found.", "Notice", MessageBoxButton.OK, MessageBoxImage.Information)
+            End If
+        Catch ex As Exception
+            MessageBox.Show("Error opening document: " & ex.Message, "Error", MessageBoxButton.OK, MessageBoxImage.Error)
+        End Try
+    End Sub
+
+    Private Sub BtnRemoveDoc_Click(sender As Object, e As RoutedEventArgs)
+        _pendingDocSourcePath = ""
+        _attachedDocPath = ""
+        _docRemoved = True
+        TxtDocName.Text = ""
+        BtnViewDoc.Visibility = Visibility.Collapsed
+        BtnRemoveDoc.Visibility = Visibility.Collapsed
     End Sub
 
     Private Sub ProcessNGFlow(ctrlNo As String, cycleName As String, calibDate As DateTime, statusVal As String)

@@ -21,6 +21,10 @@ Public Class Passameter60
 
     Public Property IsEditMode As Boolean = False
     Public Property TargetCycle As String = ""
+    Public Property CalibrationType As String = "Regular"
+    Private _attachedDocPath As String = ""
+    Private _pendingDocSourcePath As String = ""
+    Private _docRemoved As Boolean = False
 
     Private ReadOnly observationPoints As String() = {"10", "20", "30", "40", "50", "60"}
     Private ReadOnly geometricFactors As String() = {"Anvil", "Spindle", "Parallel"}
@@ -290,12 +294,6 @@ Public Class Passameter60
                 TextBox26.Text = dr("TimeOut").ToString()
                 TextBox25.Text = dr("TotalTime").ToString()
                 
-                If dr("Status").ToString() = "NG" Then
-                    ComboBox4.SelectedIndex = 1
-                Else
-                    ComboBox4.SelectedIndex = 0
-                End If
-
                 ' Geometric Factors
                 Dim anvil = {dr("Flatness_Anvil_1"), dr("Flatness_Anvil_2"), dr("Flatness_Anvil_3")}
                 Dim spindle = {dr("Flatness_Spindle_1"), dr("Flatness_Spindle_2"), dr("Flatness_Spindle_3")}
@@ -335,6 +333,29 @@ Public Class Passameter60
                 AdjustVisibilityBySize(TextBox21.Text)
                 TriggerAllValidations()
                 CalculateTMU()
+
+                ' Restore saved Status after initial validation pass (preserves saved/manual NG)
+                If dt.Columns.Contains("Status") AndAlso Not IsDBNull(dr("Status")) Then
+                    Dim statusVal = dr("Status").ToString()
+                    For Each item As ComboBoxItem In ComboBox4.Items
+                        If item.Content.ToString().Equals(statusVal, StringComparison.OrdinalIgnoreCase) Then
+                            ComboBox4.SelectedItem = item
+                            Exit For
+                        End If
+                    Next
+                End If
+
+                ' Restore attached document
+                Try
+                    Dim dtDoc = MySqlCls.GetCalibrationDocument(TextBox1.Text.Trim(), TargetCycle, CalibrationType)
+                    If dtDoc.Rows.Count > 0 Then
+                        _attachedDocPath = dtDoc.Rows(0)("FilePath").ToString()
+                        TxtDocName.Text = dtDoc.Rows(0)("DocumentName").ToString()
+                        BtnViewDoc.Visibility = Visibility.Visible
+                        BtnRemoveDoc.Visibility = Visibility.Visible
+                    End If
+                Catch ex As Exception
+                End Try
             End If
         Catch ex As Exception
             Console.WriteLine("PopulateCalibrationData Error: " & ex.Message)
@@ -760,8 +781,25 @@ Public Class Passameter60
 
             CalibrationMasterCache.SaveMastersDual(controlNo, targetCyc, _selectedMastersObservation, _selectedMastersGeometric)
 
+            Dim ctrlNo = controlNo
+            Dim activeCycle = If(IsEditMode AndAlso Not String.IsNullOrEmpty(TargetCycle), TargetCycle, cycleName)
+            Dim dtDept = MySqlCls.ReadDatatable($"SELECT * FROM department_list WHERE `Control No` = '{ctrlNo.Replace("'", "''")}' AND CycleName = '{activeCycle.Replace("'", "''")}' LIMIT 1")
+            Dim dept = If(dtDept.Rows.Count > 0, dtDept.Rows(0)("Department").ToString(), ComboBox2.Text)
+            Dim instName = If(dtDept.Rows.Count > 0, dtDept.Rows(0)("InstrumentName").ToString(), _instrumentName)
+            Dim colorVal = If(dtDept.Rows.Count > 0, dtDept.Rows(0)("Color").ToString(), TextBoxColor.Text)
+            Dim sizeVal = If(dtDept.Rows.Count > 0, dtDept.Rows(0)("SizeandRange").ToString(), TextBox21.Text)
+
             If status = "NG" Then
-                ProcessNGFlow(controlNo, targetCyc, calibDate, status)
+                MySqlCls.HandleCalibrationNG(ctrlNo, activeCycle, dept, instName, colorVal, sizeVal, calibDate, remark, status)
+            ElseIf status = "OK" Then
+                MySqlCls.HandleCalibrationReverseNGToOK(ctrlNo, activeCycle, dept, instName, colorVal, sizeVal, calibDate)
+            End If
+
+            ' Save or Delete attached document
+            If Not String.IsNullOrEmpty(_pendingDocSourcePath) Then
+                MySqlCls.SaveCalibrationDocument(ctrlNo, activeCycle, CalibrationType, "Passameter60", _pendingDocSourcePath)
+            ElseIf _docRemoved Then
+                MySqlCls.DeleteCalibrationDocument(ctrlNo, activeCycle, CalibrationType)
             End If
 
             MessageBox.Show("Record saved successfully.", "Success", MessageBoxButton.OK, MessageBoxImage.Information)
@@ -769,6 +807,50 @@ Public Class Passameter60
         Else
             MessageBox.Show("Failed to save record.", "Error", MessageBoxButton.OK, MessageBoxImage.Error)
         End If
+    End Sub
+
+    Private Sub BtnBrowseDoc_Click(sender As Object, e As RoutedEventArgs)
+        Try
+            Dim ofd As New Microsoft.Win32.OpenFileDialog()
+            ofd.Filter = "Document Files (*.pdf;*.jpg;*.png;*.xlsx)|*.pdf;*.jpg;*.png;*.xlsx|All Files (*.*)|*.*"
+            If ofd.ShowDialog() = True Then
+                _pendingDocSourcePath = ofd.FileName
+                _docRemoved = False
+                TxtDocName.Text = System.IO.Path.GetFileName(ofd.FileName)
+                BtnViewDoc.Visibility = Visibility.Visible
+                BtnRemoveDoc.Visibility = Visibility.Visible
+            End If
+        Catch ex As Exception
+            MessageBox.Show("Error selecting document: " & ex.Message, "Error", MessageBoxButton.OK, MessageBoxImage.Error)
+        End Try
+    End Sub
+
+    Private Sub BtnViewDoc_Click(sender As Object, e As RoutedEventArgs)
+        Try
+            Dim targetPath As String = ""
+            If Not String.IsNullOrEmpty(_pendingDocSourcePath) AndAlso System.IO.File.Exists(_pendingDocSourcePath) Then
+                targetPath = _pendingDocSourcePath
+            ElseIf Not String.IsNullOrEmpty(_attachedDocPath) Then
+                targetPath = MySQLClass.GetFullFilePath(_attachedDocPath)
+            End If
+
+            If Not String.IsNullOrEmpty(targetPath) AndAlso System.IO.File.Exists(targetPath) Then
+                Process.Start(New ProcessStartInfo(targetPath) With {.UseShellExecute = True})
+            Else
+                MessageBox.Show("Document file not found.", "Notice", MessageBoxButton.OK, MessageBoxImage.Information)
+            End If
+        Catch ex As Exception
+            MessageBox.Show("Error opening document: " & ex.Message, "Error", MessageBoxButton.OK, MessageBoxImage.Error)
+        End Try
+    End Sub
+
+    Private Sub BtnRemoveDoc_Click(sender As Object, e As RoutedEventArgs)
+        _pendingDocSourcePath = ""
+        _attachedDocPath = ""
+        _docRemoved = True
+        TxtDocName.Text = ""
+        BtnViewDoc.Visibility = Visibility.Collapsed
+        BtnRemoveDoc.Visibility = Visibility.Collapsed
     End Sub
 
     Private Sub ProcessNGFlow(ctrlNo As String, cycleName As String, calibDate As DateTime, statusVal As String)

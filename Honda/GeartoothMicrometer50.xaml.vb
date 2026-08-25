@@ -12,8 +12,6 @@ Public Class GeartoothMicrometer50
     Private _category As String = "Instrument"
     Private _selectedMasters As New List(Of MasterSelectorItem)
 
-
-
     Private _timerRealTime As System.Windows.Threading.DispatcherTimer
     Private _isTimeOutManual As Boolean = False
     Private _activeMinRange As Decimal = 0
@@ -21,6 +19,10 @@ Public Class GeartoothMicrometer50
 
     Public Property IsEditMode As Boolean = False
     Public Property TargetCycle As String = ""
+    Public Property CalibrationType As String = "Regular"
+    Private _attachedDocPath As String = ""
+    Private _pendingDocSourcePath As String = ""
+    Private _docRemoved As Boolean = False
 
     Private ReadOnly nominalRanges As Decimal() = {0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50}
 
@@ -73,11 +75,6 @@ Public Class GeartoothMicrometer50
         If IsEditMode Then
             PopulateCalibrationData()
         End If
-
-        ' Add handlers for Environmental conditions
-        AddHandler TextBox30.TextChanged, AddressOf EnvironmentTextChanged
-        AddHandler TextBox28.TextChanged, AddressOf EnvironmentTextChanged
-        AddHandler TextBox20.TextChanged, AddressOf EnvironmentTextChanged
     End Sub
 
     Private Sub PopulateCalibrationData()
@@ -105,19 +102,22 @@ Public Class GeartoothMicrometer50
                 TextBox25.Text = row("TotalTime").ToString()
                 TextBox19.Text = row("Remark").ToString()
 
-                Dim status = row("Status").ToString()
-                For Each item As ComboBoxItem In ComboBox4.Items
-                    If item.Content.ToString() = status Then
-                        ComboBox4.SelectedItem = item
-                        Exit For
-                    End If
-                Next
-
                 TriggerAllValidations()
 
                 ' Calculate TMU but override with saved value
                 CalculateTMU()
                 TextBox29.Text = row("TMU").ToString()
+
+                ' Restore saved Status after initial validation pass (preserves saved/manual NG)
+                If dt.Columns.Contains("Status") AndAlso Not IsDBNull(row("Status")) Then
+                    Dim status = row("Status").ToString()
+                    For Each item As ComboBoxItem In ComboBox4.Items
+                        If item.Content.ToString().Equals(status, StringComparison.OrdinalIgnoreCase) Then
+                            ComboBox4.SelectedItem = item
+                            Exit For
+                        End If
+                    Next
+                End If
 
                 ' Restore cached calibration masters
                 Dim cachedMasters = CalibrationMasterCache.LoadMasters(TextBox1.Text.Trim(), TargetCycle)
@@ -125,6 +125,18 @@ Public Class GeartoothMicrometer50
                     _selectedMasters = MySqlCls.GetMastersByDescriptions(cachedMasters)
                     UpdateMasterUI()
                 End If
+
+                ' Restore attached document
+                Try
+                    Dim dtDoc = MySqlCls.GetCalibrationDocument(TextBox1.Text.Trim(), TargetCycle, CalibrationType)
+                    If dtDoc.Rows.Count > 0 Then
+                        _attachedDocPath = dtDoc.Rows(0)("FilePath").ToString()
+                        TxtDocName.Text = dtDoc.Rows(0)("DocumentName").ToString()
+                        BtnViewDoc.Visibility = Visibility.Visible
+                        BtnRemoveDoc.Visibility = Visibility.Visible
+                    End If
+                Catch ex As Exception
+                End Try
             End If
         Catch ex As Exception
             Console.WriteLine("PopulateCalibrationData Error: " & ex.Message)
@@ -208,9 +220,9 @@ Public Class GeartoothMicrometer50
         End Try
     End Sub
 
-
     Private Sub ObservationKeyDown(sender As Object, e As KeyEventArgs)
         If e.Key = Key.Enter Then
+            e.Handled = True
             Dim tb = DirectCast(sender, TextBox)
             Dim nameParts = tb.Name.Split("_"c) 
             If nameParts.Length = 2 Then
@@ -218,10 +230,57 @@ Public Class GeartoothMicrometer50
                 If trialNum < 3 Then
                     Dim nextTbName = nameParts(0) & "_" & (trialNum + 1)
                     Dim nextTb = DirectCast(Me.FindName(nextTbName), TextBox)
-                    If nextTb IsNot Nothing Then nextTb.Focus()
+                    If nextTb IsNot Nothing Then
+                        nextTb.Focus()
+                        nextTb.SelectAll()
+                    End If
+                Else
+                    ' Trial 3 completed: move to first trial of next active range
+                    Dim currentNominal = GetNominalFromTextBox(tb)
+                    If currentNominal <> -1 Then
+                        Dim nominalIdx = Array.IndexOf(nominalRanges, currentNominal)
+                        Dim moved As Boolean = False
+                        If nominalIdx >= 0 Then
+                            For i = nominalIdx + 1 To nominalRanges.Length - 1
+                                Dim nextNom = nominalRanges(i)
+                                If IsNominalInRange(nextNom) Then
+                                    EnableRange(nextNom)
+                                    Dim nextTbs = GetTextBoxesForRange(nextNom)
+                                    If nextTbs.Count > 0 Then
+                                        nextTbs(0).Focus()
+                                        nextTbs(0).SelectAll()
+                                        moved = True
+                                        Exit For
+                                    End If
+                                End If
+                            Next
+                        End If
+                        If Not moved Then
+                            If TextBox20.IsEnabled AndAlso Not TextBox20.IsReadOnly Then
+                                TextBox20.Focus()
+                            ElseIf TextBox24.IsEnabled AndAlso Not TextBox24.IsReadOnly Then
+                                TextBox24.Focus()
+                            ElseIf TextBox19.IsEnabled Then
+                                TextBox19.Focus()
+                            Else
+                                Button2.Focus()
+                            End If
+                        End If
+                    End If
                 End If
             End If
         End If
+    End Sub
+
+    Private Sub EnableRange(nominal As Decimal)
+        If ComboBox5.SelectedItem Is Nothing Then Return
+        If Not IsNominalInRange(nominal) Then Return
+        Dim tbs = GetTextBoxesForRange(nominal)
+        For Each tb In tbs
+            tb.IsEnabled = True
+            If String.IsNullOrWhiteSpace(tb.Text) Then tb.Background = Brushes.White
+        Next
+        If tbs.Count > 0 Then tbs(0).Focus()
     End Sub
 
     Private Sub ObservationLostFocus(sender As Object, e As RoutedEventArgs)
@@ -242,7 +301,7 @@ Public Class GeartoothMicrometer50
         End If
 
         Dim nominal As Decimal = GetNominalFromTextBox(txtBox)
-        if nominal = -1 Then Return
+        If nominal = -1 Then Return
 
         ' Using ObsX_0_UL/LL as per database schema
         Dim prefix As String = "Obs"
@@ -261,9 +320,7 @@ Public Class GeartoothMicrometer50
 
             Dim val As Decimal
             If Decimal.TryParse(txtBox.Text, val) Then
-                Dim error1 As Decimal = val
-                Dim error2 As Decimal = val - nominal
-                Dim errorVal As Decimal = If(Math.Abs(error1) < Math.Abs(error2), error1, error2)
+                Dim errorVal As Decimal = val
 
                 If _masterLimits.Table.Columns.Contains(ulCol) AndAlso _masterLimits.Table.Columns.Contains(llCol) Then
                     Dim ul As Decimal = Convert.ToDecimal(_masterLimits(ulCol))
@@ -286,27 +343,6 @@ Public Class GeartoothMicrometer50
             txtBox.Background = Brushes.White
             UpdateOverallStatus()
         End Try
-    End Sub
-
-    Private Sub EnableNextRange(currentNominal As Decimal)
-        Dim nominalIdx = Array.IndexOf(nominalRanges, currentNominal)
-        For i = nominalIdx + 1 To nominalRanges.Length - 1
-            If IsNominalInRange(nominalRanges(i)) Then
-                EnableRange(nominalRanges(i))
-                Exit For
-            End If
-        Next
-    End Sub
-
-    Private Sub EnableRange(nominal As Decimal)
-        If ComboBox5.SelectedItem Is Nothing Then Return
-        If Not IsNominalInRange(nominal) Then Return
-        Dim tbs = GetTextBoxesForRange(nominal)
-        For Each tb In tbs
-            tb.IsEnabled = True
-            If String.IsNullOrWhiteSpace(tb.Text) Then tb.Background = Brushes.White
-        Next
-        If tbs.Count > 0 Then tbs(0).Focus()
     End Sub
 
     Private Sub TxtCalibrationDate_SelectedDateChanged(sender As Object, e As SelectionChangedEventArgs) Handles TxtCalibrationDate.SelectedDateChanged
@@ -350,7 +386,7 @@ Public Class GeartoothMicrometer50
         For i = 1 To 3
             Dim name = $"txt{nominal}_{i}"
             Dim tb = DirectCast(Me.FindName(name), TextBox)
-            if tb IsNot Nothing Then list.Add(tb)
+            If tb IsNot Nothing Then list.Add(tb)
         Next
         Return list
     End Function
@@ -358,7 +394,7 @@ Public Class GeartoothMicrometer50
     Private Function GetNominalFromTextBox(tb As TextBox) As Decimal
         Dim name = tb.Name.Replace("txt", "")
         Dim parts = name.Split("_"c)
-        If parts.Length > 0 Then
+        If parts.Length >= 1 Then
             Dim nominal As Decimal
             If Decimal.TryParse(parts(0), nominal) Then Return nominal
         End If
@@ -441,7 +477,7 @@ Public Class GeartoothMicrometer50
                 _instrumentName = "" : ComboBox2.Text = "" : TextBoxColor.Text = "" : TextBox21.Text = "0-50 mm" : UpdateSizeLockState()
             End If
         Catch ex As Exception
-        End try
+        End Try
     End Sub
 
     Private Function TryMatchSize(inputSize As String, availableSizes As List(Of String)) As String
@@ -500,6 +536,50 @@ Public Class GeartoothMicrometer50
         MasterGroupBox.Visibility = If(_selectedMasters.Count > 0, Visibility.Visible, Visibility.Collapsed)
     End Sub
 
+    Private Sub BtnBrowseDoc_Click(sender As Object, e As RoutedEventArgs)
+        Try
+            Dim ofd As New Microsoft.Win32.OpenFileDialog()
+            ofd.Filter = "Document Files (*.pdf;*.jpg;*.png;*.xlsx)|*.pdf;*.jpg;*.png;*.xlsx|All Files (*.*)|*.*"
+            If ofd.ShowDialog() = True Then
+                _pendingDocSourcePath = ofd.FileName
+                _docRemoved = False
+                TxtDocName.Text = System.IO.Path.GetFileName(ofd.FileName)
+                BtnViewDoc.Visibility = Visibility.Visible
+                BtnRemoveDoc.Visibility = Visibility.Visible
+            End If
+        Catch ex As Exception
+            MessageBox.Show("Error selecting document: " & ex.Message, "Error", MessageBoxButton.OK, MessageBoxImage.Error)
+        End Try
+    End Sub
+
+    Private Sub BtnViewDoc_Click(sender As Object, e As RoutedEventArgs)
+        Try
+            Dim targetPath As String = ""
+            If Not String.IsNullOrEmpty(_pendingDocSourcePath) AndAlso System.IO.File.Exists(_pendingDocSourcePath) Then
+                targetPath = _pendingDocSourcePath
+            ElseIf Not String.IsNullOrEmpty(_attachedDocPath) Then
+                targetPath = MySQLClass.GetFullFilePath(_attachedDocPath)
+            End If
+
+            If Not String.IsNullOrEmpty(targetPath) AndAlso System.IO.File.Exists(targetPath) Then
+                Process.Start(New ProcessStartInfo(targetPath) With {.UseShellExecute = True})
+            Else
+                MessageBox.Show("Document file not found.", "Notice", MessageBoxButton.OK, MessageBoxImage.Information)
+            End If
+        Catch ex As Exception
+            MessageBox.Show("Error opening document: " & ex.Message, "Error", MessageBoxButton.OK, MessageBoxImage.Error)
+        End Try
+    End Sub
+
+    Private Sub BtnRemoveDoc_Click(sender As Object, e As RoutedEventArgs)
+        _pendingDocSourcePath = ""
+        _attachedDocPath = ""
+        _docRemoved = True
+        TxtDocName.Text = ""
+        BtnViewDoc.Visibility = Visibility.Collapsed
+        BtnRemoveDoc.Visibility = Visibility.Collapsed
+    End Sub
+
     Private Sub TimerRealTime_Tick(sender As Object, e As EventArgs)
         If Not _isTimeOutManual AndAlso Not String.IsNullOrWhiteSpace(TextBox24.Text) Then
             TextBox26.Text = DateTime.Now.ToString("HH:mm")
@@ -514,16 +594,17 @@ Public Class GeartoothMicrometer50
                 ComboBox5.Items.Add(row("LC").ToString())
             Next
         Catch ex As Exception
+            Console.WriteLine("LoadDynamicLC Error: " & ex.Message)
         End Try
     End Sub
 
     Private Sub ComboBox5_SelectionChanged(sender As Object, e As SelectionChangedEventArgs) Handles ComboBox5.SelectionChanged
         If ComboBox5.SelectedItem IsNot Nothing Then
-            Dim selectedLC As String = ComboBox5.SelectedItem.ToString()
+            Dim selectedLC = ComboBox5.SelectedItem.ToString()
             _masterLimits = MySqlCls.GetGeartoothMicrometer50MasterLimits(selectedLC)
             ResetAllTrials()
             AdjustVisibilityBySize(TextBox21.Text)
-            EnableRange(0)
+            EnableRange(nominalRanges(0))
         Else
             _masterLimits = Nothing : ResetAllTrials() : DisableAllObservationFields()
         End If
@@ -536,17 +617,15 @@ Public Class GeartoothMicrometer50
             If String.IsNullOrWhiteSpace(txtBox.Text) Then txtBox.Background = Brushes.White : Return
             Dim val As Decimal
             If Decimal.TryParse(txtBox.Text, val) Then
-                If txtBox.Name = "TextBox20" Then
-                    txtBox.Background = New SolidColorBrush(Color.FromRgb(144, 238, 144))
-                Else
-                    Dim llCol = "", ulCol = ""
-                    If txtBox.Name = "TextBox30" Then : llCol = "Env_Temp_LL" : ulCol = "Env_Temp_UL"
-                    ElseIf txtBox.Name = "TextBox28" Then : llCol = "Env_Hum_LL" : ulCol = "Env_Hum_UL"
-                    End If
-                    If _masterLimits.Table.Columns.Contains(llCol) AndAlso _masterLimits.Table.Columns.Contains(ulCol) Then
-                        Dim ll = Convert.ToDecimal(_masterLimits(llCol)), ul = Convert.ToDecimal(_masterLimits(ulCol))
-                        txtBox.Background = If(val >= ll AndAlso val <= ul, New SolidColorBrush(Color.FromRgb(144, 238, 144)), New SolidColorBrush(Color.FromRgb(255, 182, 193)))
-                    End If
+                Dim llCol = "", ulCol = ""
+                If txtBox.Name = "TextBox30" Then : llCol = "Env_Temp_LL" : ulCol = "Env_Temp_UL"
+                ElseIf txtBox.Name = "TextBox28" Then : llCol = "Env_Hum_LL" : ulCol = "Env_Hum_UL"
+                ElseIf txtBox.Name = "TextBox20" Then : llCol = "Depth_LL" : ulCol = "Depth_UL"
+                End If
+
+                If _masterLimits.Table.Columns.Contains(llCol) AndAlso _masterLimits.Table.Columns.Contains(ulCol) Then
+                    Dim ll = Convert.ToDecimal(_masterLimits(llCol)), ul = Convert.ToDecimal(_masterLimits(ulCol))
+                    txtBox.Background = If(val >= ll AndAlso val <= ul, New SolidColorBrush(Color.FromRgb(144, 238, 144)), New SolidColorBrush(Color.FromRgb(255, 182, 193)))
                 End If
                 UpdateOverallStatus()
             Else
@@ -589,14 +668,14 @@ Public Class GeartoothMicrometer50
         Next
 
         If String.IsNullOrWhiteSpace(TextBox1.Text) OrElse ComboBox5.SelectedItem Is Nothing Then
-            MessageBox.Show("Control No and LC must be filled.") : Return
+            MessageBox.Show("Control No and LC must be filled.", "Validation Error", MessageBoxButton.OK, MessageBoxImage.Warning) : Return
         End If
-        If ComboBox4.SelectedItem Is Nothing Then MessageBox.Show("Please select Status.") : Return
+        If ComboBox4.SelectedItem Is Nothing Then MessageBox.Show("Please select Status.", "Validation Error", MessageBoxButton.OK, MessageBoxImage.Warning) : Return
 
         Dim timeInStr = TextBox24.Text.Trim(), timeOutStr = TextBox26.Text.Trim()
         If String.IsNullOrEmpty(timeOutStr) Then timeOutStr = DateTime.Now.ToString("HH:mm") : TextBox26.Text = timeOutStr
         Dim duration = CalculateDuration(timeInStr, timeOutStr)
-        If duration < 120 Then MessageBox.Show("Calibration duration must be at least 2 hours.") : Return
+        If duration < 120 Then MessageBox.Show("Calibration duration must be at least 2 hours.", "Validation Error", MessageBoxButton.OK, MessageBoxImage.Warning) : Return
 
         Dim dateStr = If(TxtCalibrationDate.SelectedDate, DateTime.Today).ToShortDateString()
         EnvironmentCache.SaveEnvironment(Me.GetType().Name, dateStr, TextBox30.Text, TextBox28.Text, TextBox24.Text, TextBox20.Text)
@@ -633,35 +712,31 @@ Public Class GeartoothMicrometer50
             ' Save masters to cache
             CalibrationMasterCache.SaveMasters(TextBox1.Text.Trim(), targetCyc, _selectedMasters)
 
+            Dim ctrlNo = TextBox1.Text.Trim()
+            Dim activeCycle = If(IsEditMode AndAlso Not String.IsNullOrEmpty(TargetCycle), TargetCycle, cycleName)
+            Dim dtDept = MySqlCls.ReadDatatable($"SELECT * FROM department_list WHERE `Control No` = '{ctrlNo.Replace("'", "''")}' AND CycleName = '{activeCycle.Replace("'", "''")}' LIMIT 1")
+            Dim dept = If(dtDept.Rows.Count > 0, dtDept.Rows(0)("Department").ToString(), ComboBox2.Text)
+            Dim instName = If(dtDept.Rows.Count > 0, dtDept.Rows(0)("InstrumentName").ToString(), _instrumentName)
+            Dim color = If(dtDept.Rows.Count > 0, dtDept.Rows(0)("Color").ToString(), TextBoxColor.Text)
+            Dim size = If(dtDept.Rows.Count > 0, dtDept.Rows(0)("SizeandRange").ToString(), TextBox21.Text)
+
             If statusVal = "NG" Then
-                Dim ctrlNo = TextBox1.Text.Trim()
-                ' Fetch department and other details from department_list to populate WOP
-                Dim dtDept = MySqlCls.ReadDatatable($"SELECT * FROM department_list WHERE `Control No` = '{ctrlNo.Replace("'", "''")}' AND CycleName = '{targetCyc.Replace("'", "''")}' LIMIT 1")
-                If dtDept.Rows.Count > 0 Then
-                    Dim row = dtDept.Rows(0)
-                    Dim dept = row("Department").ToString()
-                    Dim instName = row("InstrumentName").ToString()
-                    Dim color = row("Color").ToString()
-                    Dim size = row("SizeandRange").ToString()
-
-                    Dim ngReason = If(Not String.IsNullOrWhiteSpace(TextBox19.Text), TextBox19.Text.Trim(), "Calibration NG")
-                    Dim wopReason = "Calibration NG"
-                    If Not String.IsNullOrWhiteSpace(TextBox19.Text) Then
-                        wopReason &= ": " & TextBox19.Text.Trim()
-                    End If
-
-                    Dim dueDate = calibDateToSave.AddYears(1).AddDays(-1)
-                    MySqlCls.InsertNGRecord(ctrlNo, instName, dept, targetCyc, ngReason, calibDateToSave, dueDate, statusVal)
-
-                    MySqlCls.InsertWOPRecord(ctrlNo, targetCyc, dept, instName, color, wopReason)
-                    MySqlCls.InsertInterchangeRecord(targetCyc, ctrlNo, dept, instName, size, color, "WOP", wopReason)
-                    MySqlCls.ClearRFIDTag(ctrlNo)
-                End If
+                MySqlCls.HandleCalibrationNG(ctrlNo, activeCycle, dept, instName, color, size, calibDateToSave, TextBox19.Text, statusVal)
+            ElseIf statusVal = "OK" Then
+                MySqlCls.HandleCalibrationReverseNGToOK(ctrlNo, activeCycle, dept, instName, color, size, calibDateToSave)
             End If
 
-            MessageBox.Show("Record Saved Successfully!") : Me.Close()
+            ' Save or Delete attached document
+            If Not String.IsNullOrEmpty(_pendingDocSourcePath) Then
+                MySqlCls.SaveCalibrationDocument(ctrlNo, activeCycle, CalibrationType, "GeartoothMicrometer50", _pendingDocSourcePath)
+            ElseIf _docRemoved Then
+                MySqlCls.DeleteCalibrationDocument(ctrlNo, activeCycle, CalibrationType)
+            End If
+
+            MessageBox.Show("Record Saved Successfully!", "Success", MessageBoxButton.OK, MessageBoxImage.Information)
+            Me.Close()
         Else
-            MessageBox.Show("Failed to save record. " & MySqlCls.LastError)
+            MessageBox.Show("Failed to save record. " & MySqlCls.LastError, "Error", MessageBoxButton.OK, MessageBoxImage.Error)
         End If
     End Sub
 
@@ -671,10 +746,7 @@ Public Class GeartoothMicrometer50
             If i < tbs.Count Then
                 Dim val As Decimal = 0D
                 If Decimal.TryParse(tbs(i).Text, val) Then
-                    Dim error1 As Decimal = val
-                    Dim error2 As Decimal = val - nominal
-                    Dim errorVal As Decimal = If(Math.Abs(error1) < Math.Abs(error2), error1, error2)
-                    trials(i) = errorVal.ToString("0.00")
+                    trials(i) = val.ToString("0.00")
                 Else
                     trials(i) = "-"
                 End If
@@ -737,45 +809,4 @@ Public Class GeartoothMicrometer50
         End Try
         Return -1
     End Function
-
-    Private Sub EnvironmentTextChanged(sender As Object, e As TextChangedEventArgs)
-        If _masterLimits Is Nothing Then Return
-        Dim tb = DirectCast(sender, TextBox)
-        Dim val As Decimal
-        If Decimal.TryParse(tb.Text, val) Then
-            Dim isOK = True
-            If tb.Name = "TextBox30" Then ' Temp
-                If _masterLimits.Table.Columns.Contains("Env_Temp_LL") AndAlso _masterLimits.Table.Columns.Contains("Env_Temp_UL") Then
-                    Dim ll = Convert.ToDecimal(_masterLimits("Env_Temp_LL"))
-                    Dim ul = Convert.ToDecimal(_masterLimits("Env_Temp_UL"))
-                    If val < ll OrElse val > ul Then isOK = False
-                End If
-            ElseIf tb.Name = "TextBox28" Then ' Humidity
-                If _masterLimits.Table.Columns.Contains("Env_Hum_LL") AndAlso _masterLimits.Table.Columns.Contains("Env_Hum_UL") Then
-                    Dim ll = Convert.ToDecimal(_masterLimits("Env_Hum_LL"))
-                    Dim ul = Convert.ToDecimal(_masterLimits("Env_Hum_UL"))
-                    If val < ll OrElse val > ul Then isOK = False
-                End If
-            ElseIf tb.Name = "TextBox20" Then ' Depth Error
-                If _masterLimits.Table.Columns.Contains("Depth_LL") AndAlso _masterLimits.Table.Columns.Contains("Depth_UL") Then
-                    Dim ll = Convert.ToDecimal(_masterLimits("Depth_LL"))
-                    Dim ul = Convert.ToDecimal(_masterLimits("Depth_UL"))
-                    If val < ll OrElse val > ul Then isOK = False
-                End If
-            End If
-
-            If Not isOK Then
-                tb.Background = New SolidColorBrush(Color.FromRgb(254, 226, 226)) ' Light Pink
-                tb.Foreground = Brushes.Red
-            Else
-                tb.Background = New SolidColorBrush(Color.FromRgb(220, 252, 231)) ' Light Green
-                tb.Foreground = Brushes.Black
-            End If
-        Else
-            tb.Background = Brushes.White : tb.Foreground = Brushes.Black
-        End If
-        UpdateOverallStatus()
-    End Sub
 End Class
-
-

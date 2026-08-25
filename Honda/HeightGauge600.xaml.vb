@@ -13,6 +13,10 @@ Public Class HeightGauge600
     Private _selectedMasters As New List(Of MasterSelectorItem)
     Public Property IsEditMode As Boolean = False
     Public Property TargetCycle As String = ""
+    Public Property CalibrationType As String = "Regular"
+    Private _attachedDocPath As String = ""
+    Private _pendingDocSourcePath As String = ""
+    Private _docRemoved As Boolean = False
 
 
 
@@ -559,30 +563,25 @@ Public Class HeightGauge600
             MySqlCls.InsertResultRecord(TextBox1.Text.Trim(), _category, _instrumentName, cycleName)
             CalibrationMasterCache.SaveMasters(TextBox1.Text.Trim(), cycleName, _selectedMasters)
 
+            Dim ctrlNo = TextBox1.Text.Trim()
+            Dim activeCycle = If(IsEditMode AndAlso Not String.IsNullOrEmpty(TargetCycle), TargetCycle, cycleName)
+            Dim dtDept = MySqlCls.ReadDatatable($"SELECT * FROM department_list WHERE `Control No` = '{ctrlNo.Replace("'", "''")}' AND CycleName = '{activeCycle.Replace("'", "''")}' LIMIT 1")
+            Dim dept = If(dtDept.Rows.Count > 0, dtDept.Rows(0)("Department").ToString(), ComboBox2.Text)
+            Dim instName = If(dtDept.Rows.Count > 0, dtDept.Rows(0)("InstrumentName").ToString(), _instrumentName)
+            Dim colorVal = If(dtDept.Rows.Count > 0, dtDept.Rows(0)("Color").ToString(), TextBoxColor.Text)
+            Dim sizeVal = If(dtDept.Rows.Count > 0 AndAlso dtDept.Columns.Contains("SizeandRange") AndAlso Not IsDBNull(dtDept.Rows(0)("SizeandRange")), dtDept.Rows(0)("SizeandRange").ToString(), TextBox21.Text)
+
             If statusVal = "NG" Then
-                Dim ctrlNo = TextBox1.Text.Trim()
-                Dim dtDept = MySqlCls.ReadDatatable($"SELECT * FROM department_list WHERE `Control No` = '{ctrlNo.Replace("'", "''")}' AND CycleName = '{cycleName.Replace("'", "''")}' LIMIT 1")
-                If dtDept.Rows.Count > 0 Then
-                    Dim row = dtDept.Rows(0)
-                    Dim dept = row("Department").ToString()
-                    Dim instName = row("InstrumentName").ToString()
-                    Dim color = row("Color").ToString()
-                    Dim size = ""
-                    If row.Table.Columns.Contains("SizeandRange") AndAlso Not IsDBNull(row("SizeandRange")) Then size = row("SizeandRange").ToString()
+                MySqlCls.HandleCalibrationNG(ctrlNo, activeCycle, dept, instName, colorVal, sizeVal, calibDateToSave, TextBox19.Text, statusVal)
+            ElseIf statusVal = "OK" Then
+                MySqlCls.HandleCalibrationReverseNGToOK(ctrlNo, activeCycle, dept, instName, colorVal, sizeVal, calibDateToSave)
+            End If
 
-                    Dim ngReason = If(Not String.IsNullOrWhiteSpace(TextBox19.Text), TextBox19.Text.Trim(), "Calibration NG")
-                    Dim wopReason = "Calibration NG"
-                    If Not String.IsNullOrWhiteSpace(TextBox19.Text) Then
-                        wopReason &= ": " & TextBox19.Text.Trim()
-                    End If
-
-                    Dim dueDate = calibDateToSave.AddYears(1).AddDays(-1)
-                    MySqlCls.InsertNGRecord(ctrlNo, instName, dept, cycleName, ngReason, calibDateToSave, dueDate, statusVal)
-
-                    MySqlCls.InsertWOPRecord(ctrlNo, cycleName, dept, instName, color, wopReason)
-                    MySqlCls.InsertInterchangeRecord(cycleName, ctrlNo, dept, instName, size, color, "WOP", wopReason)
-                    MySqlCls.ClearRFIDTag(ctrlNo)
-                End If
+            ' Save or Delete attached document
+            If Not String.IsNullOrEmpty(_pendingDocSourcePath) Then
+                MySqlCls.SaveCalibrationDocument(ctrlNo, activeCycle, CalibrationType, "HeightGauge600", _pendingDocSourcePath)
+            ElseIf _docRemoved Then
+                MySqlCls.DeleteCalibrationDocument(ctrlNo, activeCycle, CalibrationType)
             End If
 
             MessageBox.Show("Record Saved Successfully!")
@@ -590,6 +589,50 @@ Public Class HeightGauge600
         Else
             MessageBox.Show("Error saving record: " & MySqlCls.LastError)
         End If
+    End Sub
+
+    Private Sub BtnBrowseDoc_Click(sender As Object, e As RoutedEventArgs)
+        Try
+            Dim ofd As New Microsoft.Win32.OpenFileDialog()
+            ofd.Filter = "Document Files (*.pdf;*.jpg;*.png;*.xlsx)|*.pdf;*.jpg;*.png;*.xlsx|All Files (*.*)|*.*"
+            If ofd.ShowDialog() = True Then
+                _pendingDocSourcePath = ofd.FileName
+                _docRemoved = False
+                TxtDocName.Text = System.IO.Path.GetFileName(ofd.FileName)
+                BtnViewDoc.Visibility = Visibility.Visible
+                BtnRemoveDoc.Visibility = Visibility.Visible
+            End If
+        Catch ex As Exception
+            MessageBox.Show("Error selecting document: " & ex.Message, "Error", MessageBoxButton.OK, MessageBoxImage.Error)
+        End Try
+    End Sub
+
+    Private Sub BtnViewDoc_Click(sender As Object, e As RoutedEventArgs)
+        Try
+            Dim targetPath As String = ""
+            If Not String.IsNullOrEmpty(_pendingDocSourcePath) AndAlso System.IO.File.Exists(_pendingDocSourcePath) Then
+                targetPath = _pendingDocSourcePath
+            ElseIf Not String.IsNullOrEmpty(_attachedDocPath) Then
+                targetPath = MySQLClass.GetFullFilePath(_attachedDocPath)
+            End If
+
+            If Not String.IsNullOrEmpty(targetPath) AndAlso System.IO.File.Exists(targetPath) Then
+                Process.Start(New ProcessStartInfo(targetPath) With {.UseShellExecute = True})
+            Else
+                MessageBox.Show("Document file not found.", "Notice", MessageBoxButton.OK, MessageBoxImage.Information)
+            End If
+        Catch ex As Exception
+            MessageBox.Show("Error opening document: " & ex.Message, "Error", MessageBoxButton.OK, MessageBoxImage.Error)
+        End Try
+    End Sub
+
+    Private Sub BtnRemoveDoc_Click(sender As Object, e As RoutedEventArgs)
+        _pendingDocSourcePath = ""
+        _attachedDocPath = ""
+        _docRemoved = True
+        TxtDocName.Text = ""
+        BtnViewDoc.Visibility = Visibility.Collapsed
+        BtnRemoveDoc.Visibility = Visibility.Collapsed
     End Sub
 
     Private Function GetTrialsArrayFromUI(nominal As Decimal, maxRange As Integer) As Object()
@@ -743,14 +786,6 @@ Public Class HeightGauge600
                 If row("TimeOut") IsNot DBNull.Value Then TextBox26.Text = row("TimeOut").ToString()
                 If row("TotalTime") IsNot DBNull.Value Then TextBox25.Text = row("TotalTime").ToString()
                 If row("Remark") IsNot DBNull.Value Then TextBox19.Text = row("Remark").ToString()
-                If row("Status") IsNot DBNull.Value Then
-                    For Each item As ComboBoxItem In ComboBox4.Items
-                        If item.Content.ToString() = row("Status").ToString() Then
-                            ComboBox4.SelectedItem = item
-                            Exit For
-                        End If
-                    Next
-                End If
 
                 ' Fill trials
                 For Each r In nominalRanges
@@ -776,6 +811,29 @@ Public Class HeightGauge600
                 TriggerAllValidations()
                 CalculateTMU()
                 UpdateOverallStatus()
+
+                ' Restore saved Status after initial validation pass (preserves saved/manual NG)
+                If row("Status") IsNot DBNull.Value Then
+                    Dim statusVal = row("Status").ToString()
+                    For Each item As ComboBoxItem In ComboBox4.Items
+                        If item.Content.ToString().Equals(statusVal, StringComparison.OrdinalIgnoreCase) Then
+                            ComboBox4.SelectedItem = item
+                            Exit For
+                        End If
+                    Next
+                End If
+
+                ' Restore attached document
+                Try
+                    Dim dtDoc = MySqlCls.GetCalibrationDocument(TextBox1.Text.Trim(), TargetCycle, CalibrationType)
+                    If dtDoc.Rows.Count > 0 Then
+                        _attachedDocPath = dtDoc.Rows(0)("FilePath").ToString()
+                        TxtDocName.Text = dtDoc.Rows(0)("DocumentName").ToString()
+                        BtnViewDoc.Visibility = Visibility.Visible
+                        BtnRemoveDoc.Visibility = Visibility.Visible
+                    End If
+                Catch ex As Exception
+                End Try
             End If
         Catch ex As Exception
         End Try

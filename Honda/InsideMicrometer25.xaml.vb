@@ -12,8 +12,6 @@ Public Class InsideMicrometer25
     Private _category As String = "Instrument"
     Private _selectedMasters As New List(Of MasterSelectorItem)
 
-
-
     Private _timerRealTime As System.Windows.Threading.DispatcherTimer
     Private _isTimeOutManual As Boolean = False
     Private _activeMinRange As Decimal = 0
@@ -23,6 +21,10 @@ Public Class InsideMicrometer25
 
     Public Property IsEditMode As Boolean = False
     Public Property TargetCycle As String = ""
+    Public Property CalibrationType As String = "Regular"
+    Private _attachedDocPath As String = ""
+    Private _pendingDocSourcePath As String = ""
+    Private _docRemoved As Boolean = False
 
     Public Sub New()
         InitializeComponent()
@@ -110,14 +112,22 @@ Public Class InsideMicrometer25
                 TextBox25.Text = row("TotalTime").ToString()
                 TextBox19.Text = row("Remark").ToString()
 
-                Dim status = row("Status").ToString()
-                ComboBox4.Text = status
-
                 TriggerAllValidations()
 
                 ' Calculate TMU but override with saved value
                 CalculateTMU()
                 TextBox29.Text = row("TMU").ToString()
+
+                ' Restore saved Status after initial validation pass (preserves saved/manual NG)
+                If dt.Columns.Contains("Status") AndAlso Not IsDBNull(row("Status")) Then
+                    Dim status = row("Status").ToString()
+                    For Each item As ComboBoxItem In ComboBox4.Items
+                        If item.Content.ToString().Equals(status, StringComparison.OrdinalIgnoreCase) Then
+                            ComboBox4.SelectedItem = item
+                            Exit For
+                        End If
+                    Next
+                End If
 
                 ' Restore cached calibration masters
                 Dim cachedMasters = CalibrationMasterCache.LoadMasters(TextBox1.Text.Trim(), TargetCycle)
@@ -125,6 +135,18 @@ Public Class InsideMicrometer25
                     _selectedMasters = MySqlCls.GetMastersByDescriptions(cachedMasters)
                     UpdateMasterUI()
                 End If
+
+                ' Restore attached document
+                Try
+                    Dim dtDoc = MySqlCls.GetCalibrationDocument(TextBox1.Text.Trim(), TargetCycle, CalibrationType)
+                    If dtDoc.Rows.Count > 0 Then
+                        _attachedDocPath = dtDoc.Rows(0)("FilePath").ToString()
+                        TxtDocName.Text = dtDoc.Rows(0)("DocumentName").ToString()
+                        BtnViewDoc.Visibility = Visibility.Visible
+                        BtnRemoveDoc.Visibility = Visibility.Visible
+                    End If
+                Catch ex As Exception
+                End Try
             End If
         Catch ex As Exception
             Console.WriteLine("PopulateCalibrationData Error: " & ex.Message)
@@ -210,14 +232,51 @@ Public Class InsideMicrometer25
 
     Private Sub ObservationKeyDown(sender As Object, e As KeyEventArgs)
         If e.Key = Key.Enter Then
+            e.Handled = True
             Dim tb = DirectCast(sender, TextBox)
-            Dim nameParts = tb.Name.Split("_"c)
+            Dim nameParts = tb.Name.Split("_"c) 
             If nameParts.Length = 3 Then
                 Dim trialNum = Integer.Parse(nameParts(2))
                 If trialNum < 3 Then
                     Dim nextTbName = nameParts(0) & "_" & nameParts(1) & "_" & (trialNum + 1)
                     Dim nextTb = DirectCast(Me.FindName(nextTbName), TextBox)
-                    If nextTb IsNot Nothing Then nextTb.Focus()
+                    If nextTb IsNot Nothing Then
+                        nextTb.Focus()
+                        nextTb.SelectAll()
+                    End If
+                Else
+                    ' Trial 3 completed: move to first trial of the next active range
+                    Dim currentNominal = GetNominalFromTextBox(tb)
+                    If currentNominal <> -1 Then
+                        Dim nominalIdx = Array.IndexOf(nominalRanges, currentNominal)
+                        Dim moved As Boolean = False
+                        If nominalIdx >= 0 Then
+                            For i = nominalIdx + 1 To nominalRanges.Length - 1
+                                Dim nextNom = nominalRanges(i)
+                                If IsNominalInRange(nextNom) Then
+                                    EnableRange(nextNom)
+                                    Dim nextTbs = GetTextBoxesForRange(nextNom)
+                                    If nextTbs.Count > 0 Then
+                                        nextTbs(0).Focus()
+                                        nextTbs(0).SelectAll()
+                                        moved = True
+                                        Exit For
+                                    End If
+                                End If
+                            Next
+                        End If
+                        If Not moved Then
+                            If TextBox20.IsEnabled AndAlso Not TextBox20.IsReadOnly Then
+                                TextBox20.Focus()
+                            ElseIf TextBox24.IsEnabled AndAlso Not TextBox24.IsReadOnly Then
+                                TextBox24.Focus()
+                            ElseIf TextBox19.IsEnabled Then
+                                TextBox19.Focus()
+                            Else
+                                Button2.Focus()
+                            End If
+                        End If
+                    End If
                 End If
             End If
         End If
@@ -260,7 +319,7 @@ Public Class InsideMicrometer25
 
             Dim val As Decimal
             If Decimal.TryParse(txtBox.Text, val) Then
-                ' For Inside Micrometer, use the raw value as the error comparison
+                ' Save the raw value as the error comparison
                 Dim errorVal As Decimal = val
 
                 If _masterLimits.Table.Columns.Contains(ulCol) AndAlso _masterLimits.Table.Columns.Contains(llCol) Then
@@ -414,7 +473,7 @@ Public Class InsideMicrometer25
 
                     If Not String.IsNullOrEmpty(instrumentSize) Then
                         Dim matchedSize = TryMatchSize(instrumentSize, sizes)
-                        if matchedSize IsNot Nothing Then
+                        If matchedSize IsNot Nothing Then
                             TextBox21.Text = matchedSize
                         Else
                             TextBox21.SelectedIndex = If(sizes.Count > 0, 0, -1)
@@ -500,6 +559,50 @@ Public Class InsideMicrometer25
         MasterGroupBox.Visibility = If(_selectedMasters.Count > 0, Visibility.Visible, Visibility.Collapsed)
     End Sub
 
+    Private Sub BtnBrowseDoc_Click(sender As Object, e As RoutedEventArgs)
+        Try
+            Dim ofd As New Microsoft.Win32.OpenFileDialog()
+            ofd.Filter = "Document Files (*.pdf;*.jpg;*.png;*.xlsx)|*.pdf;*.jpg;*.png;*.xlsx|All Files (*.*)|*.*"
+            If ofd.ShowDialog() = True Then
+                _pendingDocSourcePath = ofd.FileName
+                _docRemoved = False
+                TxtDocName.Text = System.IO.Path.GetFileName(ofd.FileName)
+                BtnViewDoc.Visibility = Visibility.Visible
+                BtnRemoveDoc.Visibility = Visibility.Visible
+            End If
+        Catch ex As Exception
+            MessageBox.Show("Error selecting document: " & ex.Message, "Error", MessageBoxButton.OK, MessageBoxImage.Error)
+        End Try
+    End Sub
+
+    Private Sub BtnViewDoc_Click(sender As Object, e As RoutedEventArgs)
+        Try
+            Dim targetPath As String = ""
+            If Not String.IsNullOrEmpty(_pendingDocSourcePath) AndAlso System.IO.File.Exists(_pendingDocSourcePath) Then
+                targetPath = _pendingDocSourcePath
+            ElseIf Not String.IsNullOrEmpty(_attachedDocPath) Then
+                targetPath = MySQLClass.GetFullFilePath(_attachedDocPath)
+            End If
+
+            If Not String.IsNullOrEmpty(targetPath) AndAlso System.IO.File.Exists(targetPath) Then
+                Process.Start(New ProcessStartInfo(targetPath) With {.UseShellExecute = True})
+            Else
+                MessageBox.Show("Document file not found.", "Notice", MessageBoxButton.OK, MessageBoxImage.Information)
+            End If
+        Catch ex As Exception
+            MessageBox.Show("Error opening document: " & ex.Message, "Error", MessageBoxButton.OK, MessageBoxImage.Error)
+        End Try
+    End Sub
+
+    Private Sub BtnRemoveDoc_Click(sender As Object, e As RoutedEventArgs)
+        _pendingDocSourcePath = ""
+        _attachedDocPath = ""
+        _docRemoved = True
+        TxtDocName.Text = ""
+        BtnViewDoc.Visibility = Visibility.Collapsed
+        BtnRemoveDoc.Visibility = Visibility.Collapsed
+    End Sub
+
     Private Sub TimerRealTime_Tick(sender As Object, e As EventArgs)
         If Not _isTimeOutManual AndAlso Not String.IsNullOrWhiteSpace(TextBox24.Text) Then
             TextBox26.Text = DateTime.Now.ToString("HH:mm")
@@ -524,12 +627,11 @@ Public Class InsideMicrometer25
             _masterLimits = MySqlCls.GetInsideMicrometer25MasterLimits(selectedLC)
             ResetAllTrials()
             AdjustVisibilityBySize(TextBox21.Text)
-            EnableRange(5)
+            EnableRange(nominalRanges(0))
         Else
             _masterLimits = Nothing :  ResetAllTrials() : DisableAllObservationFields()
         End If
     End Sub
-
 
     Private Sub EnvTextChanged(sender As Object, e As TextChangedEventArgs) Handles TextBox30.TextChanged, TextBox28.TextChanged, TextBox20.TextChanged
         Dim txtBox As TextBox = DirectCast(sender, TextBox)
@@ -569,9 +671,8 @@ Public Class InsideMicrometer25
                     End If
                 End If
             Next
-            if isNG Then Exit For
+            If isNG Then Exit For
         Next
-
         If Not isNG Then
             For Each tb In {TextBox30, TextBox28, TextBox20}
                 If tb.Background IsNot Nothing AndAlso TypeOf tb.Background Is SolidColorBrush Then
@@ -619,23 +720,16 @@ Public Class InsideMicrometer25
         Dim obs27_5 = GetTrialsArrayFromUI(nominalRanges(9))
         Dim obs30_0 = GetTrialsArrayFromUI(nominalRanges(10))
 
-        Dim lcVal = ""
-        If TypeOf ComboBox5.SelectedItem Is ComboBoxItem Then
-            lcVal = DirectCast(ComboBox5.SelectedItem, ComboBoxItem).Content.ToString()
-        Else
-            lcVal = ComboBox5.SelectedItem.ToString()
-        End If
-
         Dim saved As Boolean
         If IsEditMode Then
             saved = MySqlCls.UpdateInsideMicrometer25(
-                _instrumentName, TextBox1.Text.Trim(), cycleName, TextBox21.Text, lcVal, TextBoxColor.Text, ComboBox2.Text, TextBox30.Text, TextBox28.Text, TextBox29.Text,
+                _instrumentName, TextBox1.Text.Trim(), TargetCycle, TextBox21.Text, ComboBox5.Text, TextBoxColor.Text, ComboBox2.Text, TextBox30.Text, TextBox28.Text, TextBox29.Text,
                 obs5_1, obs7_7, obs10_3, obs12_9, obs15_0, obs17_6, obs20_2, obs22_8, obs25_0, obs27_5, obs30_0,
                 If(String.IsNullOrEmpty(TextBox20.Text), "-", TextBox20.Text), TextBox24.Text, TextBox26.Text, TextBox25.Text, statusVal, TextBox19.Text,
                 calibDateToSave)
         Else
             saved = MySqlCls.InsertInsideMicrometer25(
-                _instrumentName, TextBox1.Text.Trim(), cycleName, TextBox21.Text, lcVal, TextBoxColor.Text, ComboBox2.Text, TextBox30.Text, TextBox28.Text, TextBox29.Text,
+                _instrumentName, TextBox1.Text.Trim(), cycleName, TextBox21.Text, ComboBox5.Text, TextBoxColor.Text, ComboBox2.Text, TextBox30.Text, TextBox28.Text, TextBox29.Text,
                 obs5_1, obs7_7, obs10_3, obs12_9, obs15_0, obs17_6, obs20_2, obs22_8, obs25_0, obs27_5, obs30_0,
                 If(String.IsNullOrEmpty(TextBox20.Text), "-", TextBox20.Text), TextBox24.Text, TextBox26.Text, TextBox25.Text, statusVal, TextBox19.Text,
                 calibDateToSave)
@@ -648,34 +742,31 @@ Public Class InsideMicrometer25
             ' Save masters to cache
             CalibrationMasterCache.SaveMasters(TextBox1.Text.Trim(), cycleName, _selectedMasters)
 
+            Dim ctrlNo = TextBox1.Text.Trim()
+            Dim activeCycle = If(IsEditMode AndAlso Not String.IsNullOrEmpty(TargetCycle), TargetCycle, cycleName)
+            Dim dtDept = MySqlCls.ReadDatatable($"SELECT * FROM department_list WHERE `Control No` = '{ctrlNo.Replace("'", "''")}' AND CycleName = '{activeCycle.Replace("'", "''")}' LIMIT 1")
+            Dim dept = If(dtDept.Rows.Count > 0, dtDept.Rows(0)("Department").ToString(), ComboBox2.Text)
+            Dim instName = If(dtDept.Rows.Count > 0, dtDept.Rows(0)("InstrumentName").ToString(), _instrumentName)
+            Dim color = If(dtDept.Rows.Count > 0, dtDept.Rows(0)("Color").ToString(), TextBoxColor.Text)
+            Dim size = If(dtDept.Rows.Count > 0, dtDept.Rows(0)("SizeandRange").ToString(), TextBox21.Text)
+
             If statusVal = "NG" Then
-                Dim ctrlNo = TextBox1.Text.Trim()
-                Dim dtDept = MySqlCls.ReadDatatable($"SELECT * FROM department_list WHERE `Control No` = '{ctrlNo.Replace("'", "''")}' AND CycleName = '{cycleName.Replace("'", "''")}' LIMIT 1")
-                If dtDept.Rows.Count > 0 Then
-                    Dim row = dtDept.Rows(0)
-                    Dim dept = row("Department").ToString()
-                    Dim instName = row("InstrumentName").ToString()
-                    Dim color = row("Color").ToString()
-                    Dim size = row("SizeandRange").ToString()
-
-                    Dim ngReason = If(Not String.IsNullOrWhiteSpace(TextBox19.Text), TextBox19.Text.Trim(), "Calibration NG")
-                    Dim wopReason = "Calibration NG"
-                    If Not String.IsNullOrWhiteSpace(TextBox19.Text) Then
-                        wopReason &= ": " & TextBox19.Text.Trim()
-                    End If
-
-                    Dim dueDate = calibDateToSave.AddYears(1).AddDays(-1)
-                    MySqlCls.InsertNGRecord(ctrlNo, instName, dept, cycleName, ngReason, calibDateToSave, dueDate, statusVal)
-
-                    MySqlCls.InsertWOPRecord(ctrlNo, cycleName, dept, instName, color, wopReason)
-                    MySqlCls.InsertInterchangeRecord(cycleName, ctrlNo, dept, instName, size, color, "WOP", wopReason)
-                    MySqlCls.ClearRFIDTag(ctrlNo)
-                End If
+                MySqlCls.HandleCalibrationNG(ctrlNo, activeCycle, dept, instName, color, size, calibDateToSave, TextBox19.Text, statusVal)
+            ElseIf statusVal = "OK" Then
+                MySqlCls.HandleCalibrationReverseNGToOK(ctrlNo, activeCycle, dept, instName, color, size, calibDateToSave)
             End If
 
-            MessageBox.Show("Record Saved Successfully!") : Me.Close()
+            ' Save or Delete attached document
+            If Not String.IsNullOrEmpty(_pendingDocSourcePath) Then
+                MySqlCls.SaveCalibrationDocument(ctrlNo, activeCycle, CalibrationType, "InsideMicrometer25", _pendingDocSourcePath)
+            ElseIf _docRemoved Then
+                MySqlCls.DeleteCalibrationDocument(ctrlNo, activeCycle, CalibrationType)
+            End If
+
+            MessageBox.Show("Record Saved Successfully!", "Success", MessageBoxButton.OK, MessageBoxImage.Information)
+            Me.Close()
         Else
-            MessageBox.Show("Failed to save record. " & MySqlCls.LastError)
+            MessageBox.Show("Failed to save record. " & MySqlCls.LastError, "Error", MessageBoxButton.OK, MessageBoxImage.Error)
         End If
     End Sub
 
@@ -789,6 +880,3 @@ Public Class InsideMicrometer25
         UpdateOverallStatus()
     End Sub
 End Class
-
-
-

@@ -24,6 +24,10 @@ Public Class DepthMicrometer
 
     Public Property IsEditMode As Boolean = False
     Public Property TargetCycle As String = ""
+    Public Property CalibrationType As String = "Regular"
+    Private _attachedDocPath As String = ""
+    Private _pendingDocSourcePath As String = ""
+    Private _docRemoved As Boolean = False
     Private _isPopulating As Boolean = False
 
     ' 31 Nominal Ranges
@@ -171,14 +175,6 @@ Public Class DepthMicrometer
                 TextBox25.Text = row("TotalTime").ToString()
                 TextBox19.Text = row("Remark").ToString()
 
-                Dim status = row("Status").ToString()
-                For Each item As ComboBoxItem In ComboBox4.Items
-                    If item.Content.ToString() = status Then
-                        ComboBox4.SelectedItem = item
-                        Exit For
-                    End If
-                Next
-
                 ' Restore cached calibration masters
                 Dim cached = CalibrationMasterCache.LoadMastersDual(TextBox1.Text.Trim(), TargetCycle)
                 If cached.Observation.Count > 0 Then
@@ -194,6 +190,29 @@ Public Class DepthMicrometer
                 TriggerAllValidations()
                 CalculateTMU()
                 TextBox29.Text = row("TMU").ToString()
+
+                ' Restore saved Status after initial validation pass (preserves saved/manual NG)
+                If dt.Columns.Contains("Status") AndAlso Not IsDBNull(row("Status")) Then
+                    Dim status = row("Status").ToString()
+                    For Each item As ComboBoxItem In ComboBox4.Items
+                        If item.Content.ToString().Equals(status, StringComparison.OrdinalIgnoreCase) Then
+                            ComboBox4.SelectedItem = item
+                            Exit For
+                        End If
+                    Next
+                End If
+
+                ' Restore attached document
+                Try
+                    Dim dtDoc = MySqlCls.GetCalibrationDocument(TextBox1.Text.Trim(), TargetCycle, CalibrationType)
+                    If dtDoc.Rows.Count > 0 Then
+                        _attachedDocPath = dtDoc.Rows(0)("FilePath").ToString()
+                        TxtDocName.Text = dtDoc.Rows(0)("DocumentName").ToString()
+                        BtnViewDoc.Visibility = Visibility.Visible
+                        BtnRemoveDoc.Visibility = Visibility.Visible
+                    End If
+                Catch ex As Exception
+                End Try
             End If
         Catch ex As Exception
             _isPopulating = False
@@ -1023,16 +1042,76 @@ Public Class DepthMicrometer
             MySqlCls.UpdateRegularCalibrationStatus(TextBox1.Text.Trim(), calibDate, statusVal, targetCyc)
             MySqlCls.InsertResultRecord(TextBox1.Text.Trim(), _category, _instrumentName, targetCyc)
 
-            ' Save masters to cache
-            CalibrationMasterCache.SaveMastersDual(TextBox1.Text.Trim(), targetCyc, _selectedMastersObservation, _selectedMastersGeometric)
+            Dim ctrlNo = TextBox1.Text.Trim()
+            Dim activeCycle = If(IsEditMode AndAlso Not String.IsNullOrEmpty(TargetCycle), TargetCycle, cycleName)
+            Dim dtDept = MySqlCls.ReadDatatable($"SELECT * FROM department_list WHERE `Control No` = '{ctrlNo.Replace("'", "''")}' AND CycleName = '{activeCycle.Replace("'", "''")}' LIMIT 1")
+            Dim dept = If(dtDept.Rows.Count > 0, dtDept.Rows(0)("Department").ToString(), ComboBox2.Text)
+            Dim instName = If(dtDept.Rows.Count > 0, dtDept.Rows(0)("InstrumentName").ToString(), _instrumentName)
+            Dim color = If(dtDept.Rows.Count > 0, dtDept.Rows(0)("Color").ToString(), TextBoxColor.Text)
+            Dim size = If(dtDept.Rows.Count > 0, dtDept.Rows(0)("SizeandRange").ToString(), TextBox21.Text)
+
             If statusVal = "NG" Then
-                ProcessNGFlow(TextBox1.Text.Trim(), targetCyc, calibDate, statusVal)
+                MySqlCls.HandleCalibrationNG(ctrlNo, activeCycle, dept, instName, color, size, calibDate, TextBox19.Text, statusVal)
+            ElseIf statusVal = "OK" Then
+                MySqlCls.HandleCalibrationReverseNGToOK(ctrlNo, activeCycle, dept, instName, color, size, calibDate)
             End If
+
+            ' Save or Delete attached document
+            If Not String.IsNullOrEmpty(_pendingDocSourcePath) Then
+                MySqlCls.SaveCalibrationDocument(ctrlNo, activeCycle, CalibrationType, "DepthMicrometer150", _pendingDocSourcePath)
+            ElseIf _docRemoved Then
+                MySqlCls.DeleteCalibrationDocument(ctrlNo, activeCycle, CalibrationType)
+            End If
+
             CalibrationMasterCache.SaveMastersDual(TextBox1.Text.Trim(), targetCyc, _selectedMastersObservation, _selectedMastersGeometric)
             MessageBox.Show("Record Saved Successfully!") : Me.Close()
         Else
             MessageBox.Show("Failed to save. " & MySqlCls.LastError)
         End If
+    End Sub
+
+    Private Sub BtnBrowseDoc_Click(sender As Object, e As RoutedEventArgs)
+        Try
+            Dim ofd As New Microsoft.Win32.OpenFileDialog()
+            ofd.Filter = "Document Files (*.pdf;*.jpg;*.png;*.xlsx)|*.pdf;*.jpg;*.png;*.xlsx|All Files (*.*)|*.*"
+            If ofd.ShowDialog() = True Then
+                _pendingDocSourcePath = ofd.FileName
+                _docRemoved = False
+                TxtDocName.Text = System.IO.Path.GetFileName(ofd.FileName)
+                BtnViewDoc.Visibility = Visibility.Visible
+                BtnRemoveDoc.Visibility = Visibility.Visible
+            End If
+        Catch ex As Exception
+            MessageBox.Show("Error selecting document: " & ex.Message, "Error", MessageBoxButton.OK, MessageBoxImage.Error)
+        End Try
+    End Sub
+
+    Private Sub BtnViewDoc_Click(sender As Object, e As RoutedEventArgs)
+        Try
+            Dim targetPath As String = ""
+            If Not String.IsNullOrEmpty(_pendingDocSourcePath) AndAlso System.IO.File.Exists(_pendingDocSourcePath) Then
+                targetPath = _pendingDocSourcePath
+            ElseIf Not String.IsNullOrEmpty(_attachedDocPath) Then
+                targetPath = MySQLClass.GetFullFilePath(_attachedDocPath)
+            End If
+
+            If Not String.IsNullOrEmpty(targetPath) AndAlso System.IO.File.Exists(targetPath) Then
+                Process.Start(New ProcessStartInfo(targetPath) With {.UseShellExecute = True})
+            Else
+                MessageBox.Show("Document file not found.", "Notice", MessageBoxButton.OK, MessageBoxImage.Information)
+            End If
+        Catch ex As Exception
+            MessageBox.Show("Error opening document: " & ex.Message, "Error", MessageBoxButton.OK, MessageBoxImage.Error)
+        End Try
+    End Sub
+
+    Private Sub BtnRemoveDoc_Click(sender As Object, e As RoutedEventArgs)
+        _pendingDocSourcePath = ""
+        _attachedDocPath = ""
+        _docRemoved = True
+        TxtDocName.Text = ""
+        BtnViewDoc.Visibility = Visibility.Collapsed
+        BtnRemoveDoc.Visibility = Visibility.Collapsed
     End Sub
 
     Private Sub ProcessNGFlow(ctrlNo As String, cycleName As String, calibDate As DateTime, statusVal As String)

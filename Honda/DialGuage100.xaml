@@ -165,7 +165,13 @@
                     <TextBlock Grid.Row="4" Grid.Column="0" Style="{StaticResource LabelStyle}" Text="Color:" />
                     <TextBox Grid.Row="4" Grid.Column="1" x:Name="TextBoxColor" IsReadOnly="True" Background="#F1F5F9" />
 
-
+                    <TextBlock Grid.Row="4" Grid.Column="6" Style="{StaticResource LabelStyle}" Text="Attach Doc:" />
+                    <StackPanel Grid.Row="4" Grid.Column="7" Orientation="Horizontal">
+                        <Button x:Name="BtnBrowseDoc" Content="..." Width="30" Height="26" Margin="0,0,4,0" Click="BtnBrowseDoc_Click" />
+                        <TextBlock x:Name="TxtDocName" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="#2563EB" TextTrimming="CharacterEllipsis" MaxWidth="100"/>
+                        <Button x:Name="BtnViewDoc" Content="👁" Width="26" Height="26" Padding="0" ToolTip="View Document" Visibility="Collapsed" Click="BtnViewDoc_Click" Background="#10B981" Margin="0,0,4,0" />
+                        <Button x:Name="BtnRemoveDoc" Content="✕" Width="26" Height="26" Visibility="Collapsed" Click="BtnRemoveDoc_Click" Background="#EF4444" ToolTip="Remove Document"/>
+                    </StackPanel>
                 </Grid>
             </GroupBox>
 

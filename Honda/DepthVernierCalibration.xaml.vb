@@ -13,6 +13,10 @@ Public Class DepthVernierCalibration
     Private _selectedMasters As New List(Of MasterSelectorItem)
     Public Property IsEditMode As Boolean = False
     Public Property TargetCycle As String = ""
+    Public Property CalibrationType As String = "Regular"
+    Private _attachedDocPath As String = ""
+    Private _pendingDocSourcePath As String = ""
+    Private _docRemoved As Boolean = False
 
 
 
@@ -90,8 +94,9 @@ Public Class DepthVernierCalibration
     Private Sub AdjustVisibilityBySize(sizeStr As String)
         Try
             _activeMinRange = 0 : _activeMaxRange = 300
-            If Not String.IsNullOrEmpty(sizeStr) AndAlso sizeStr.Contains("-") Then
-                Dim parts = sizeStr.Split("-"c)
+            Dim cleanSize = If(sizeStr, "").Replace("~", "-")
+            If Not String.IsNullOrEmpty(cleanSize) AndAlso cleanSize.Contains("-") Then
+                Dim parts = cleanSize.Split("-"c)
                 If parts.Length > 1 Then
                     Decimal.TryParse(parts(0).Replace("mm", "").Trim(), _activeMinRange)
                     Decimal.TryParse(parts(1).Replace("mm", "").Trim(), _activeMaxRange)
@@ -103,9 +108,22 @@ Public Class DepthVernierCalibration
                 SetRangeEnabledState(r, inRange)
             Next
 
-            DisableAllObservationFields()
-
-            EnableRange(0)
+            If ComboBox5.SelectedItem IsNot Nothing Then
+                If IsEditMode Then
+                    For Each r In nominalRanges
+                        If IsNominalInRange(r) Then
+                            For Each tb In GetTextBoxesForRange(r)
+                                tb.IsEnabled = True
+                            Next
+                        End If
+                    Next
+                Else
+                    DisableAllObservationFields()
+                    EnableRange(0)
+                End If
+            Else
+                DisableAllObservationFields()
+            End If
         Catch ex As Exception
         End Try
     End Sub
@@ -500,7 +518,7 @@ Public Class DepthVernierCalibration
         Next
         If Not isNG Then
             For Each tb In {TextBox30, TextBox28, TextBox20}
-                If tb.Background IsNot Nothing AndAlso TypeOf tb.Background Is SolidColorBrush Then
+        If tb.Background IsNot Nothing AndAlso TypeOf tb.Background Is SolidColorBrush Then
                     If DirectCast(tb.Background, SolidColorBrush).Color = Color.FromRgb(255, 182, 193) Then isNG = True
                 End If
             Next
@@ -555,42 +573,81 @@ Public Class DepthVernierCalibration
         End If
 
         If saved Then
-            MySqlCls.UpdateRegularCalibrationStatus(TextBox1.Text.Trim(), calibDateToSave, statusVal, cycleName)
-            If Not String.IsNullOrEmpty(cycleName) Then MySqlCls.InsertResultRecord(TextBox1.Text.Trim(), _category, _instrumentName, cycleName)
+            Dim activeCycle = If(IsEditMode AndAlso Not String.IsNullOrEmpty(TargetCycle), TargetCycle, cycleName)
+            MySqlCls.UpdateRegularCalibrationStatus(TextBox1.Text.Trim(), calibDateToSave, statusVal, activeCycle)
+            If Not String.IsNullOrEmpty(activeCycle) Then MySqlCls.InsertResultRecord(TextBox1.Text.Trim(), _category, _instrumentName, activeCycle)
 
             ' Save masters to cache
-            CalibrationMasterCache.SaveMasters(TextBox1.Text.Trim(), cycleName, _selectedMasters)
+            CalibrationMasterCache.SaveMasters(TextBox1.Text.Trim(), activeCycle, _selectedMasters)
+
+            Dim ctrlNo = TextBox1.Text.Trim()
+            Dim dtDept = MySqlCls.ReadDatatable($"SELECT * FROM department_list WHERE `Control No` = '{ctrlNo.Replace("'", "''")}' AND CycleName = '{activeCycle.Replace("'", "''")}' LIMIT 1")
+            Dim dept = If(dtDept.Rows.Count > 0, dtDept.Rows(0)("Department").ToString(), ComboBox2.Text)
+            Dim instName = If(dtDept.Rows.Count > 0, dtDept.Rows(0)("InstrumentName").ToString(), _instrumentName)
+            Dim colorVal = If(dtDept.Rows.Count > 0, dtDept.Rows(0)("Color").ToString(), TextBoxColor.Text)
+            Dim sizeVal = If(dtDept.Rows.Count > 0 AndAlso dtDept.Columns.Contains("SizeandRange") AndAlso Not IsDBNull(dtDept.Rows(0)("SizeandRange")), dtDept.Rows(0)("SizeandRange").ToString(), TextBox21.Text)
 
             If statusVal = "NG" Then
-                Dim ctrlNo = TextBox1.Text.Trim()
-                ' Fetch department and other details from department_list to populate WOP
-                Dim dtDept = MySqlCls.ReadDatatable($"SELECT * FROM department_list WHERE `Control No` = '{ctrlNo.Replace("'", "''")}' AND CycleName = '{cycleName.Replace("'", "''")}' LIMIT 1")
-                If dtDept.Rows.Count > 0 Then
-                    Dim row = dtDept.Rows(0)
-                    Dim dept = row("Department").ToString()
-                    Dim instName = row("InstrumentName").ToString()
-                    Dim color = row("Color").ToString()
-                    Dim size = row("SizeandRange").ToString()
+                MySqlCls.HandleCalibrationNG(ctrlNo, activeCycle, dept, instName, colorVal, sizeVal, calibDateToSave, TextBox19.Text, statusVal)
+            ElseIf statusVal = "OK" Then
+                MySqlCls.HandleCalibrationReverseNGToOK(ctrlNo, activeCycle, dept, instName, colorVal, sizeVal, calibDateToSave)
+            End If
 
-                    Dim ngReason = If(Not String.IsNullOrWhiteSpace(TextBox19.Text), TextBox19.Text.Trim(), "Calibration NG")
-                    Dim wopReason = "Calibration NG"
-                    If Not String.IsNullOrWhiteSpace(TextBox19.Text) Then
-                        wopReason &= ": " & TextBox19.Text.Trim()
-                    End If
-
-                    Dim dueDate = calibDateToSave.AddYears(1).AddDays(-1)
-                    MySqlCls.InsertNGRecord(ctrlNo, instName, dept, cycleName, ngReason, calibDateToSave, dueDate, statusVal)
-
-                    MySqlCls.InsertWOPRecord(ctrlNo, cycleName, dept, instName, color, wopReason)
-                    MySqlCls.InsertInterchangeRecord(cycleName, ctrlNo, dept, instName, size, color, "WOP", wopReason)
-                    MySqlCls.ClearRFIDTag(ctrlNo)
-                End If
+            ' Save or Delete attached document
+            If Not String.IsNullOrEmpty(_pendingDocSourcePath) Then
+                MySqlCls.SaveCalibrationDocument(ctrlNo, activeCycle, CalibrationType, "DepthVernier", _pendingDocSourcePath)
+            ElseIf _docRemoved Then
+                MySqlCls.DeleteCalibrationDocument(ctrlNo, activeCycle, CalibrationType)
             End If
 
             MessageBox.Show("Record Saved Successfully!") : Me.Close()
         Else
             MessageBox.Show("Failed to save record. " & MySqlCls.LastError)
         End If
+    End Sub
+
+    Private Sub BtnBrowseDoc_Click(sender As Object, e As RoutedEventArgs)
+        Try
+            Dim ofd As New Microsoft.Win32.OpenFileDialog()
+            ofd.Filter = "Document Files (*.pdf;*.jpg;*.png;*.xlsx)|*.pdf;*.jpg;*.png;*.xlsx|All Files (*.*)|*.*"
+            If ofd.ShowDialog() = True Then
+                _pendingDocSourcePath = ofd.FileName
+                _docRemoved = False
+                TxtDocName.Text = System.IO.Path.GetFileName(ofd.FileName)
+                BtnViewDoc.Visibility = Visibility.Visible
+                BtnRemoveDoc.Visibility = Visibility.Visible
+            End If
+        Catch ex As Exception
+            MessageBox.Show("Error selecting document: " & ex.Message, "Error", MessageBoxButton.OK, MessageBoxImage.Error)
+        End Try
+    End Sub
+
+    Private Sub BtnViewDoc_Click(sender As Object, e As RoutedEventArgs)
+        Try
+            Dim targetPath As String = ""
+            If Not String.IsNullOrEmpty(_pendingDocSourcePath) AndAlso System.IO.File.Exists(_pendingDocSourcePath) Then
+                targetPath = _pendingDocSourcePath
+            ElseIf Not String.IsNullOrEmpty(_attachedDocPath) Then
+                targetPath = MySQLClass.GetFullFilePath(_attachedDocPath)
+            End If
+
+            If Not String.IsNullOrEmpty(targetPath) AndAlso System.IO.File.Exists(targetPath) Then
+                Process.Start(New ProcessStartInfo(targetPath) With {.UseShellExecute = True})
+            Else
+                MessageBox.Show("Document file not found.", "Notice", MessageBoxButton.OK, MessageBoxImage.Information)
+            End If
+        Catch ex As Exception
+            MessageBox.Show("Error opening document: " & ex.Message, "Error", MessageBoxButton.OK, MessageBoxImage.Error)
+        End Try
+    End Sub
+
+    Private Sub BtnRemoveDoc_Click(sender As Object, e As RoutedEventArgs)
+        _pendingDocSourcePath = ""
+        _attachedDocPath = ""
+        _docRemoved = True
+        TxtDocName.Text = ""
+        BtnViewDoc.Visibility = Visibility.Collapsed
+        BtnRemoveDoc.Visibility = Visibility.Collapsed
     End Sub
 
     Private Function GetTrialsArrayFromUI(nominal As Decimal) As Object()
@@ -604,7 +661,6 @@ Public Class DepthVernierCalibration
                     Dim errorVal As Decimal = If(Math.Abs(error1) < Math.Abs(error2), error1, error2)
                     trials(i) = errorVal.ToString("0.00")
                 Else
-
                     trials(i) = "-"
                 End If
             Else
@@ -706,17 +762,6 @@ Public Class DepthVernierCalibration
         End If
         If Not IsDBNull(row("Remark")) Then TextBox19.Text = row("Remark").ToString()
         
-        ' Status 
-        If Not IsDBNull(row("Status")) Then
-            Dim stat = row("Status").ToString()
-            For Each item As ComboBoxItem In ComboBox4.Items
-                If item.Content.ToString() = stat Then
-                    ComboBox4.SelectedItem = item
-                    Exit For
-                End If
-            Next
-        End If
-
         ' Trigger calculations
         UpdateDuration(Nothing, Nothing)
         TriggerAllValidations()
@@ -726,6 +771,38 @@ Public Class DepthVernierCalibration
             TextBox29.Text = row("TMU").ToString()
             TextBox29.Background = Brushes.White
         End If
+
+        ' Restore saved Status after initial validation pass (preserves saved/manual NG)
+        If Not IsDBNull(row("Status")) Then
+            Dim stat = row("Status").ToString()
+            For Each item As ComboBoxItem In ComboBox4.Items
+                If item.Content.ToString().Equals(stat, StringComparison.OrdinalIgnoreCase) Then
+                    ComboBox4.SelectedItem = item
+                    Exit For
+                End If
+            Next
+        End If
+
+        ' Enable observation textboxes within valid size range for edit mode
+        For Each r In nominalRanges
+            If IsNominalInRange(r) Then
+                For Each tb In GetTextBoxesForRange(r)
+                    tb.IsEnabled = True
+                Next
+            End If
+        Next
+
+        ' Restore attached document
+        Try
+            Dim dtDoc = MySqlCls.GetCalibrationDocument(TextBox1.Text.Trim(), TargetCycle, CalibrationType)
+            If dtDoc.Rows.Count > 0 Then
+                _attachedDocPath = dtDoc.Rows(0)("FilePath").ToString()
+                TxtDocName.Text = dtDoc.Rows(0)("DocumentName").ToString()
+                BtnViewDoc.Visibility = Visibility.Visible
+                BtnRemoveDoc.Visibility = Visibility.Visible
+            End If
+        Catch ex As Exception
+        End Try
 
         ' Restore cached calibration masters
         Dim cachedMasters = CalibrationMasterCache.LoadMasters(TextBox1.Text.Trim(), TargetCycle)
